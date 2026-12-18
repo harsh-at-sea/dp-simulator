@@ -13,7 +13,7 @@
 import { CONFIG } from '../config.js';
 import { angleDiff } from '../dp/geometry.js';
 
-const FAULTS = ['ok', 'frozen', 'jump', 'drift', 'off'];
+const FAULTS = ['ok', 'frozen', 'jump', 'drift', 'off', 'zero'];   // zero = wind sensor reads 0 kn (Level 11)
 
 export function createSensorPanel(container, sensors, nav, tautWireControls) {
   container.innerHTML = `

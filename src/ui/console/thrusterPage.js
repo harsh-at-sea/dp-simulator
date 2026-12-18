@@ -29,9 +29,9 @@ export function createThrusterPage(container, { model }) {
   const dials = model.list.map((t) => {
     const cell = document.createElement('div');
     cell.className = 'tp-cell';
-    cell.innerHTML = `<div class="tp-name" style="color:${BUS_COLOUR[t.bus]}">${t.label} <span>bus ${t.bus}</span></div><canvas></canvas><div class="tp-val"></div>`;
+    cell.innerHTML = `<div class="tp-name" style="color:${BUS_COLOUR[t.bus]}">${t.label} <span>bus ${t.bus}</span></div><canvas></canvas><div class="tp-val"></div><div class="tp-st"></div>`;
     grid.appendChild(cell);
-    return { t, canvas: cell.querySelector('canvas'), val: cell.querySelector('.tp-val'), cell };
+    return { t, canvas: cell.querySelector('canvas'), val: cell.querySelector('.tp-val'), st: cell.querySelector('.tp-st'), cell };
   });
 
   // Manual levers (values the main loop sends straight to the thrusters in MANUAL mode)
@@ -115,6 +115,9 @@ export function createThrusterPage(container, { model }) {
         + `<span>(cmd ${(Math.sign(t.cmdThrust) * cmdPct * 100).toFixed(0)} %)</span>`;
     }
     d.cell.classList.toggle('failed', !t.available);
+    // Level 11: TRIPPED / NO POWER / LIMITED (power management cut it back)
+    d.st.textContent = t.status === 'OK' ? '' : t.status === 'LIMITED' ? `POWER LIMITED ${(t.powerLimit * 100).toFixed(0)} %` : t.status;
+    d.st.className = `tp-st ${t.status === 'LIMITED' ? 'warn' : 'alarm'}`;
   }
 
   let timer = 0;

@@ -17,6 +17,8 @@
 // for allocation. DP OFF = keys; AUTO HDG = keys + DP heading; AUTO POS = all DP.
 // Level 10: the operator console (right third of the screen, src/ui/console/)
 // picks the mode: Manual levers, Joystick, Joystick + auto heading, Auto position.
+// Level 11: power plant (buses, generators, bus tie), drills (failures), alarms,
+// consequence analysis (the DP-2 check) and the event log.
 //   Render   : as fast as the screen refreshes (often 60 Hz).
 //
 // The "accumulator" collects real time from each frame and pays it
@@ -50,6 +52,12 @@ import { createNavigation } from './dp/navigation.js';
 import { createSensorPanel } from './ui/sensorPanel.js';
 import { createDpController } from './dp/controller.js';
 import { createConsole } from './ui/console/console.js';
+import { createPower } from './sim/power.js';
+import { createFailures } from './dp/failures.js';
+import { createConsequence } from './dp/consequence.js';
+import { createAlarms } from './dp/alarms.js';
+import { createEventLog } from './dp/eventLog.js';
+import { createAlarmSound } from './ui/alarmSound.js';
 import { createSetpointMarker } from './scene/setpointMarker.js';
 import * as THREE from 'three';
 
@@ -123,7 +131,7 @@ const anchorWorld = new THREE.Vector3();
 const physics = createVesselPhysics({ hullDisplacementTonnes: vesselMesh.userData.hull.displacementTonnes });
 const ship = physics.state;            // { north, east, headingDeg, u, v, r }
 
-function resetAll() { physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset(); if (opConsole) opConsole.clearFootprint(); }
+function resetAll() { events.add('INFO', 'Ship reset to the start position'); physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset(); if (opConsole) opConsole.clearFootprint(); }
 let opConsole = null;                  // made below, once runDpTest exists
 
 // ---------- One physics step ----------
@@ -132,6 +140,18 @@ let simTime = 0;                               // s, simulated time since start
 
 const STEPS_PER_DP = Math.round(CONFIG.sim.physicsHz / CONFIG.sim.dpHz);   // 5 physics steps per DP cycle
 let stepCount = 0;
+
+// ---------- Level 11: power, drills, consequence analysis, alarms, event log ----------
+const events = createEventLog(() => simTime);
+const power = createPower(thrusterModel);
+const failures = createFailures({ model: thrusterModel, power, sensors, log: events });
+const consequence = createConsequence({ model: thrusterModel, power, dp, log: events });
+const alarms = createAlarms({
+  dp, nav, model: thrusterModel, power, consequence, log: events, getSimTime: () => simTime,
+  getRadii: () => (opConsole ? opConsole.radii() : { warn: CONFIG.console.warningRadius, alarm: CONFIG.console.alarmRadius }),
+});
+const sound = createAlarmSound();
+events.add('INFO', 'Simulator started');
 
 function physicsStep(dt) {
   // 10 Hz DP cycle: estimate the ship's state from sensor readings, share the demand out
@@ -150,10 +170,13 @@ function physicsStep(dt) {
       const demand = mode === 'OFF' ? stick : mode === 'HEADING' ? { X: stick.X, Y: stick.Y, N: auto.N } : auto;
       allocator.allocate(demand);
     }
+    consequence.update(dtDp);                        // DP-2 check (every few seconds, AUTO POSITION only)
+    alarms.update(dtDp);                             // raise / clear alarms
   }
   stepCount++;
 
-  // 50 Hz: thrusters ramp towards their commands
+  // 50 Hz: power plant decides which thrusters have power and how much, then they ramp towards their commands
+  power.update();
   thrusterModel.update(dt);
   const f = thrusterModel.forces();
 
@@ -279,7 +302,8 @@ function runDpTest(minutes = 5) {
 
 // ---------- Operator console (Level 10): right third of the screen ----------
 opConsole = createConsole(document.getElementById('console'), {
-  dp, nav, sensors, env, model: thrusterModel, tautWire: tautWire3D, runTest: () => {
+  dp, nav, sensors, env, model: thrusterModel, tautWire: tautWire3D,
+  power, failures, consequence, alarms, events, sound, runTest: () => {
     const text = runDpTest();
     opConsole.setMode('AUTO');                         // the test leaves the ship on DP
     return text;
@@ -294,4 +318,6 @@ window.sim = {
   sensors, nav,                                        // e.g. sim.sensors.setFault('gyro2', 'jump')
   dp, runDpTest,                                       // e.g. sim.runDpTest()
   console: opConsole,                                  // e.g. sim.console.setMode('AUTO')
+  power, failures, consequence, alarms, events,        // e.g. sim.failures.blackout('B', true)
+  fastForward: (seconds) => { for (let i = 0; i < seconds * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); },   // e.g. sim.fastForward(60)
 };

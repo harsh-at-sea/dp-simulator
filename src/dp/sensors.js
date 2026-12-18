@@ -16,6 +16,7 @@
 //
 // Each sensor also has a TEST FAULT (set from the sensor panel):
 //   ok / frozen (repeats the last value) / jump (sudden offset) / drift (offset grows) / off (no data)
+//   / zero (wind sensor reads 0 kn, Level 11)
 // Level 11 builds proper failure scenarios on top of this.
 // =============================================================
 
@@ -124,6 +125,7 @@ export function createSensors(tautWireHeadLever) {
     if (s.fault === 'ok' || value === null) return value;
     if (s.fault === 'off') return null;
     if (s.fault === 'frozen') return s.reading ?? value;
+    if (s.fault === 'zero') return 'speedKn' in value ? { ...value, speedKn: 0 } : value;   // dead wind sensor (Level 11 drill)
     const t = s.faultTime;
     const size = s.fault === 'jump' ? 1 : t * SM.faultDriftPerS;          // jump = full size at once, drift grows
     const v = { ...value };

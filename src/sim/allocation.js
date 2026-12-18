@@ -24,7 +24,8 @@
 //     can be done, like real DP systems: losing heading puts the ship beam-on to
 //     the weather, which is worse.
 //  4. Report how much of the demand was achieved.
-// Failed (unavailable) thrusters are simply left out.
+// Failed (unavailable) thrusters are simply left out. A thruster whose bus is
+// short of power (Level 11) is clipped at its power limit instead of 100 %.
 // Runs at the DP rate (10 Hz); the thruster model then ramps to the commands.
 // =============================================================
 
@@ -62,12 +63,14 @@ export function createAllocator(model) {
   // 1/lever^2 (20 m) x priority. A small effort cost prefers the big pods over the tunnels.
   const wN = A.headingPriority / (A.headingLever * A.headingLever);
   const effort = (t) => A.effortPenalty * (300 / t.maxThrust) ** 2;
+  const cap = (t) => t.maxThrust * (t.powerLimit ?? 1);   // most thrust this thruster can give now
   const last = { demand: { X: 0, Y: 0, N: 0 }, achieved: { X: 0, Y: 0, N: 0 }, percent: { X: 100, Y: 100, N: 100 } };
 
   // Keep an azimuth force (fx, fy) inside its limits: max thrust, and out of the forbidden zone
   function limitAzimuth(t, fx, fy) {
     let mag = Math.hypot(fx, fy);
-    if (mag > t.maxThrust) { fx *= t.maxThrust / mag; fy *= t.maxThrust / mag; mag = t.maxThrust; }
+    const c = cap(t);
+    if (mag > c) { fx *= c / mag; fy *= c / mag; mag = c; }
     if (mag < 1e-9 || t.forbiddenCentre === null) return [fx, fy];
     const ang = Math.atan2(fy, fx) * RAD2DEG;
     if (Math.abs(wrap180(ang - t.forbiddenCentre)) >= half) return [fx, fy];
@@ -99,7 +102,7 @@ export function createAllocator(model) {
     // ---- Step 3: respect the limits, then share out, thruster by thruster ----
     for (const t of live) {                          // clip the first guess
       const s = F.get(t);
-      if (t.type === 'tunnel') s.fy = Math.max(-t.maxThrust, Math.min(t.maxThrust, s.fy));
+      if (t.type === 'tunnel') s.fy = Math.max(-cap(t), Math.min(cap(t), s.fy));
       else [s.fx, s.fy] = limitAzimuth(t, s.fx, s.fy);
     }
     for (let sweep = 0; sweep < A.sweeps; sweep++) {
@@ -112,7 +115,7 @@ export function createAllocator(model) {
         if (t.type === 'tunnel') {
           // best sideways push for the missing Y and N (1 unknown)
           const best = (r[1] + wN * t.x * r[2]) / (1 + wN * t.x * t.x + lam);
-          s.fy = Math.max(-t.maxThrust, Math.min(t.maxThrust, best));
+          s.fy = Math.max(-cap(t), Math.min(cap(t), best));
         } else {
           // best (fx, fy) for the missing X, Y and N (2 unknowns: a 2 x 2 solve), then clip
           const a11 = 1 + wN * t.y * t.y + lam, a12 = -wN * t.x * t.y, a22 = 1 + wN * t.x * t.x + lam;

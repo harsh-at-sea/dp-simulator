@@ -15,7 +15,10 @@ Built by Harsh Shukla (Diploma in Nautical Science, Anglo-Eastern Maritime Acade
 - DP controller: PID per axis with wind feed-forward, AUTO HDG / AUTO POS, gain sets, setpoint moves, head into weather, 5-min Rough test
 - Operator console (right third of the screen): Position plot, Thrusters, Environment and Sensors pages;
   modes Manual levers / Joystick / Joystick auto heading / Auto position; on-screen joystick, keyboard and USB gamepad
-- Coming next: DP-2 failures, alarms and consequence analysis
+- Power plant: 4 generators, bus A / bus B, bus tie breaker, load % and power limitation
+- Drills: thruster trips, bus blackout, generator trips, sensor faults, all references lost, drive-off
+- Alarms (flashing, ACK, sound with mute), consequence analysis (the DP-2 worst-single-failure check), downloadable event log
+- Coming next: screen and controls redesign, then the Transtech polish (offline, demo and visitor modes)
 
 ## Keys
 `0-8` cameras · `W A S D` / arrows joystick · `Q`/`E` twist · `V` weather · `L` labels · `C` cargo · `T` taut wire ·

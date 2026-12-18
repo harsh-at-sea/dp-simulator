@@ -163,8 +163,54 @@ export const CONFIG = {
     deadzone: 0.08,            // stick movement below this counts as zero (gamepads drift a little)
     keyRate: 1.5,              // per second: how fast W A S D Q E move the stick to full (and back)
   },
-  // Rough electrical power per thruster at 100 % thrust (GUESSES, for the total power % only)
+  // Electrical power each thruster draws at 100 % thrust (GUESSES). Power grows with thrust^1.5
+  // (propeller law), so 50 % thrust needs about 35 % power. Used by power.js and the Thrusters page.
   thrusterPowerKw: { bowTunnel1: 900, bowTunnel2: 900, sternAzimuthPort: 2200, sternAzimuthStbd: 2200 },
+
+  // ---------- Power plant (Level 11) ----------
+  // 4 diesel generators, 2 on each switchboard (bus A, bus B), joined by a bus tie breaker.
+  // Bus A feeds bow tunnel 1 + port azimuth, bus B feeds bow tunnel 2 + starboard azimuth.
+  power: {
+    generators: {              // kW rating of each generator and its bus (GUESSES for this size of PSV)
+      G1: { bus: 'A', ratingKw: 1800 },
+      G2: { bus: 'A', ratingKw: 1800 },
+      G3: { bus: 'B', ratingKw: 1800 },
+      G4: { bus: 'B', ratingKw: 1800 },
+    },
+    hotelLoadKw: { A: 250, B: 250 },   // kW, lights, pumps, galley, air-con, DP computers on each bus (GUESS)
+    busTieClosedAtStart: false, // false = OPEN (split buses): the usual DP-2 set-up, so a fault on one bus
+                                // cannot reach the other. Closed = one shared plant, but a bus fault then
+                                // blacks out the whole switchboard (this model has no fast-acting protection).
+    warnLoadPercent: 80,       // % of online generator power: alarm above this
+  },
+
+  // ---------- Failures and drills (Level 11) ----------
+  failures: {
+    tripStopPercentPerS: 50,   // %/s, a tripped or unpowered thruster spins down this fast (normal ramp is 20 %/s)
+    followErrorThrust: 30,     // %, actual thrust this far from the command ...
+    followErrorAngleDeg: 30,   // deg, ... or the pod angle this far off ...
+    followErrorSeconds: 15,    // s, ... for this long = "thruster not following command" alarm (catches a drive-off)
+  },
+
+  // ---------- Alarms (Level 11) ----------
+  alarms: {
+    headingWarnDeg: 3,         // deg off the heading setpoint: warning
+    headingAlarmDeg: 5,        // deg: alarm
+    delaySeconds: 2,           // s, a condition must last this long before its alarm sounds (stops flicker)
+    clearFraction: 0.9,        // position / heading alarms clear below 90 % of their limit (hysteresis)
+    beepEverySeconds: { alarm: 2, warning: 5 },   // s between beeps while an alarm is not acknowledged
+  },
+
+  // ---------- Consequence analysis, the DP-2 check (Level 11) ----------
+  // "If the worst single failure happened NOW, could the ship still hold position?"
+  consequence: {
+    everySeconds: 3,           // s between checks
+    forceFilterSeconds: 30,    // s, the DP's average push = its best estimate of the steady weather force
+    marginPercent: 10,         // %, the thrusters left must manage the force + this margin (GUESS, for gusts)
+    passPercent: 98,           // %, each axis (ahead, sideways, turn) must reach this share of what is needed ...
+    toleranceKn: 10,           // kN, ... but a shortfall smaller than this is ignored (tiny forces: allocation
+    toleranceKnm: 400,         // kN·m  rounds them off), and this for turning (= 20 kN at a 20 m lever)
+  },
   hudVisible: false,           // old debug HUD (key H)
 
   // ---------- Sensor models and reference checks (Level 8) ----------

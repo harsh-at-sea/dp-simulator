@@ -1,0 +1,146 @@
+// =============================================================
+// alarms.js — the DP alarm system (Level 11). No drawing or sound here.
+//
+// Every DP cycle (10 Hz) each CHECK below looks at what the DP knows
+// (its estimate, sensor voting, thruster and power status, consequence
+// analysis) and says "my condition is on" or "off".
+//
+//   on for 2 s (or at once for trips)  -> alarm RAISED: time, text, level,
+//                                         flashing + sound until acknowledged
+//   operator presses ACK               -> stops flashing and sounding
+//   condition goes off                 -> CLEARED; it leaves the list once acknowledged
+//
+// Levels: 'alarm' (red, act now) and 'warning' (yellow, look at it).
+// Position and heading alarms clear only below 90 % of their limit, so an
+// error sitting right on the line does not flicker on and off.
+// Everything is written to the event log.
+// =============================================================
+
+import { CONFIG } from '../config.js';
+import { clock } from './eventLog.js';
+import { wrap180 } from '../utils/units.js';
+
+const REJECTED = ['FROZEN', 'JUMP', 'MEDIAN', 'DISAGREES', 'OUT OF RANGE', 'OLD DATA'];
+
+export function createAlarms({ dp, nav, model, power, consequence, getRadii, log, getSimTime }) {
+  const A = CONFIG.alarms, F = CONFIG.failures, P = CONFIG.power;
+  const list = [];                         // alarms shown: { id, level, text, time, active, acked }
+  const pending = {};                      // id -> seconds the condition has been on
+  const follow = {};                       // thruster name -> { secs, lastAngle }
+
+  // ---------- The checks: each returns { id, level, text, delay } entries that are ON now ----------
+  function checks(dt) {
+    const on = [];
+    const add = (id, level, text, delay = A.delaySeconds) => on.push({ id, level, text, delay });
+    const isOn = (id) => list.some((a) => a.id === id && a.active);
+    const est = nav.estimate();
+    const s = dp.state;
+    const starting = est.mode === 'STARTING' || getSimTime() < 5;
+
+    // Position: warning circle and alarm circle (AUTO POSITION only)
+    if (s.mode === 'POSITION' && est.valid) {
+      const { warn, alarm } = getRadii();
+      const d = s.error.dist;
+      if (d > alarm || (isOn('posAlarm') && d > alarm * A.clearFraction)) add('posAlarm', 'alarm', `Position error ${d.toFixed(1)} m: outside ALARM circle (${alarm} m)`);
+      else if (d > warn || (isOn('posWarn') && d > warn * A.clearFraction)) add('posWarn', 'warning', `Position error ${d.toFixed(1)} m: outside warning circle (${warn} m)`);
+    }
+    // Heading deviation (whenever the DP holds heading)
+    if (s.mode !== 'OFF') {
+      const e = Math.abs(s.error.headingDeg);
+      if (e > A.headingAlarmDeg || (isOn('hdgAlarm') && e > A.headingAlarmDeg * A.clearFraction)) add('hdgAlarm', 'alarm', `Heading deviation ${e.toFixed(1)}° (limit ${A.headingAlarmDeg}°)`);
+      else if (e > A.headingWarnDeg || (isOn('hdgWarn') && e > A.headingWarnDeg * A.clearFraction)) add('hdgWarn', 'warning', `Heading deviation ${e.toFixed(1)}° (limit ${A.headingWarnDeg}°)`);
+    }
+
+    // Thrusters: trip, and "not following command" (how a DP notices a drive-off)
+    for (const t of model.list) {
+      if (t.tripped) add(`trip_${t.name}`, 'alarm', `${t.label} TRIPPED`, 0);
+      const f = follow[t.name] || (follow[t.name] = { secs: 0, lastAngle: t.angle });
+      const turning = Math.abs(wrap180(t.angle - f.lastAngle)) > 0.2;     // pod still swinging to its command: give it time
+      f.lastAngle = t.angle;
+      const thrustErr = Math.abs(t.cmdThrust - t.thrust) / t.maxThrust * 100;
+      const angleErr = t.type === 'azimuth' && Math.abs(t.cmdThrust) > 0.05 * t.maxThrust ? Math.abs(wrap180(t.cmdAngle - t.angle)) : 0;
+      const bad = t.available && !turning && (thrustErr > F.followErrorThrust || angleErr > F.followErrorAngleDeg);
+      f.secs = bad ? f.secs + dt : 0;
+      if (f.secs > F.followErrorSeconds) add(`follow_${t.name}`, 'alarm', `${t.label} NOT FOLLOWING COMMAND: actual ${Math.round(t.thrust / t.maxThrust * 100)} %${t.type === 'azimuth' ? ` at ${Math.round(t.angle)}°` : ''}, `
+        + `command ${Math.round(t.cmdThrust / t.maxThrust * 100)} %${t.type === 'azimuth' ? ` at ${Math.round(t.cmdAngle)}°` : ''}: possible drive-off, trip it`, 0);
+    }
+
+    // Power: blackout, generators, load above 80 %, power limitation
+    const ps = power.state;
+    for (const b of Object.values(ps.buses)) {
+      if (!b.alive) {
+        const lost = model.list.filter((t) => t.bus === b.name).map((t) => t.label).join(', ');
+        add(`blackout_${b.name}`, 'alarm', `BUS ${b.name} BLACKOUT: ${lost} lost`, 0);
+        continue;
+      }
+      if (b.loadPercent > P.warnLoadPercent) add(`load_${b.name}`, 'warning', `Bus ${b.name} load ${b.loadPercent.toFixed(0)} % (above ${P.warnLoadPercent} %)`);
+      if (b.limit < 0.999) add(`limit_${b.name}`, 'warning', `Bus ${b.name} short of power: its thrusters limited to ${(b.limit * 100).toFixed(0)} %`, 0);
+    }
+    for (const g of ps.gens) if (!g.online) add(`gen_${g.name}`, 'warning', `Generator ${g.name} (bus ${g.bus}) stopped`, 0);
+
+    // Position references
+    if (!starting) {
+      for (const r of nav.references.list()) {
+        if (r.enabled && REJECTED.includes(r.status)) add(`ref_${r.name}`, 'warning', `${r.label} rejected (${r.status})`);
+      }
+      if (est.mode === 'POSITION LOST') add('posLost', 'alarm', 'POSITION LOST: no position reference for 30 s', 0);
+      else if (est.mode === 'DEAD RECKONING') add('deadReck', 'alarm', 'ALL POSITION REFERENCES LOST: dead reckoning', 0);
+      else if (est.refsUsed === 1) add('oneRef', 'alarm', 'Only ONE position reference left: no cross-check');
+
+      // Gyros, wind sensors, MRUs
+      const v = nav.voting.out;
+      if (['DISAGREE', 'ALL DISAGREE'].includes(v.heading.status)) add('gyroVote', 'alarm', `Gyro disagreement: cannot vote (${v.heading.status})`);
+      for (const n of ['gyro1', 'gyro2', 'gyro3']) {
+        const st = v.sensorStatus[n];
+        if (st === 'REJECTED' || st === 'FROZEN') add(`gyro_${n}`, 'warning', `Gyro ${n.slice(-1)} ${st}: heading from the others`);
+      }
+      if (v.wind.status === 'DISAGREE') add('windVote', 'warning', `Wind sensors disagree: using ${v.wind.used.map((x) => 'sensor ' + x.slice(-1)).join(', ')}`);
+      if (v.mru.status === 'DISAGREE') add('mruVote', 'warning', 'MRUs disagree');
+    }
+
+    // Consequence analysis
+    if (consequence.result.status === 'FAILED') add('ca', 'alarm', `CONSEQUENCE ANALYSIS FAILED: ${consequence.result.text}`, 0);
+    return on;
+  }
+
+  // ---------- Raise / clear ----------
+  function update(dt) {
+    const now = getSimTime();
+    const on = checks(dt);
+    const onIds = new Set(on.map((c) => c.id));
+    for (const c of on) {
+      pending[c.id] = (pending[c.id] || 0) + dt;
+      if (pending[c.id] < c.delay) continue;
+      const a = list.find((x) => x.id === c.id);
+      if (a && a.active) { a.text = c.text; continue; }       // still on: keep the numbers fresh
+      if (a) { a.active = true; a.acked = false; a.time = now; a.text = c.text; a.level = c.level; }
+      else list.unshift({ id: c.id, level: c.level, text: c.text, time: now, active: true, acked: false });
+      log.add(c.level === 'alarm' ? 'ALARM' : 'WARNING', c.text);
+    }
+    for (const id of Object.keys(pending)) if (!onIds.has(id)) delete pending[id];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const a = list[i];
+      if (a.active && !onIds.has(a.id)) {
+        a.active = false;
+        log.add('CLEARED', a.text);
+        if (a.acked) list.splice(i, 1);
+      }
+    }
+  }
+
+  function ack(id) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const a = list[i];
+      if ((id && a.id !== id) || a.acked) continue;
+      a.acked = true;
+      log.add('ACK', a.text);
+      if (!a.active) list.splice(i, 1);
+    }
+  }
+
+  // Highest level that is not yet acknowledged (drives the flashing and the sound)
+  const unackedLevel = () => (list.some((a) => !a.acked && a.level === 'alarm') ? 'alarm' : list.some((a) => !a.acked) ? 'warning' : null);
+  const timeText = (a) => clock(a.time);
+
+  return { list, update, ack, ackAll: () => ack(null), unackedLevel, timeText };
+}

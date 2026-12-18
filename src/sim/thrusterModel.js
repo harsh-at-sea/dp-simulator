@@ -20,6 +20,13 @@
 //   yaw    N  = x * Fy - y * Fx   (a sideways push at the bow turns the bow,
 //                                  a fore-aft push off the centreline turns it too)
 // Tunnels only push sideways: Fx = 0, Fy = T (+ = to starboard).
+//
+// Level 11 adds failures (set by power.js and failures.js):
+//   available = false  tripped or its bus is dead: spins down fast (50 %/s)
+//   powerLimit         share of max thrust the bus can power (1 = full)
+//   stuck              drive-off: runs at full thrust at a fixed angle, whatever
+//                      allocation commands (the DP does not know; it sees only
+//                      that the thruster is not following its command)
 // =============================================================
 
 import { CONFIG } from '../config.js';
@@ -44,7 +51,11 @@ export function createThrusterModel() {
   const list = Object.entries(CONFIG.thrusters).map(([name, c]) => ({
     name, label: c.label, type: c.type, x: c.x, y: c.y,
     maxThrust: c.maxThrust, bus: c.bus,
-    available: true,               // Level 11 fails thrusters / buses
+    available: true,               // false = tripped or no power (set by power.js)
+    tripped: false,                // tripped by a drill or the operator
+    stuck: null,                   // drive-off drill: { angle } = stuck at full thrust at this angle
+    powerLimit: 1,                 // share of max thrust its bus can supply (power.js)
+    status: 'OK',                  // OK / TRIPPED / NO POWER / LIMITED (for the console)
     cmdThrust: 0, cmdAngle: 0,     // kN (tunnel: signed, + = to starboard), deg
     thrust: 0, angle: 0,           // ACTUAL
     forbiddenCentre: null,
@@ -68,9 +79,18 @@ export function createThrusterModel() {
   // One physics step: actual values chase the commands
   function update(dt) {
     const maxThrustStep = (TM.thrustRampPercentPerS / 100) * dt;   // fraction of max per step
+    const tripStep = (CONFIG.failures.tripStopPercentPerS / 100) * dt;
     const maxTurn = TM.slewRateDegPerS * dt;
     for (const t of list) {
-      let target = t.available ? t.cmdThrust : 0;
+      const cap = t.maxThrust * t.powerLimit;                       // most thrust the bus can power now
+      if (t.stuck && t.available) {
+        // Drive-off: control lost, full thrust at a fixed angle
+        t.angle = t.stuck.angle;
+        const step = maxThrustStep * t.maxThrust;
+        t.thrust += Math.max(-step, Math.min(step, cap - t.thrust));
+        continue;
+      }
+      let target = t.available ? Math.max(-cap, Math.min(cap, t.cmdThrust)) : 0;
       if (t.type === 'azimuth') {
         // Turn towards the commanded angle
         const go = turnDirection(t, t.cmdAngle);
@@ -79,8 +99,9 @@ export function createThrusterModel() {
         if (TM.reduceThrustWhileTurning) target *= Math.max(0, Math.cos(wrap180(t.cmdAngle - t.angle) * DEG2RAD));
         if (inZone(t, t.angle)) target *= 0.3;
       }
-      // Ramp the thrust
-      const step = maxThrustStep * t.maxThrust;
+      // Ramp the thrust (falls fast when tripped, unpowered or above what the bus can give)
+      const fast = !t.available || Math.abs(t.thrust) > cap;
+      const step = (fast ? tripStep : maxThrustStep) * t.maxThrust;
       t.thrust += Math.max(-step, Math.min(step, target - t.thrust));
     }
   }
