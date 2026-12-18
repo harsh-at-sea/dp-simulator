@@ -1,0 +1,450 @@
+// =============================================================
+// config.js — every number in the simulator lives here.
+// SI units: metres, seconds, kilograms, newtons, degrees for angles
+// that a human reads (heading, sun), radians only inside maths.
+// "GUESS" = a model value I estimated, not real vessel data.
+// =============================================================
+
+export const CONFIG = {
+
+  // ---------- Timing ----------
+  sim: {
+    physicsHz: 50,        // fixed physics step rate (Hz) -> dt = 0.02 s
+    dpHz: 10,             // DP controller rate (Hz) — used from Level 9
+    maxFrameTime: 0.25,   // s, cap one frame's time so a paused tab does not cause thousands of steps
+  },
+
+  // ---------- Own vessel (PSV) ----------
+  vessel: {
+    name: 'PSV DP-2',
+    homePort: 'MUMBAI',       // port of registry, painted on the transom under the name
+    loadLineLetters: 'IR',    // classification society letters beside the Plimsoll mark (IR = Indian Register)
+    length: 80,               // m, length overall (transom to bulb tip)
+    beam: 18,                 // m, moulded breadth
+    draught: 6,               // m, keel to waterline
+    depthToMainDeck: 8.0,     // m, keel to cargo deck aft (gives 2.0 m freeboard aft)
+    displacementTonnes: 5000, // t, model value from the brief. The hull shape below actually displaces more:
+                              //   the real value is calculated from the hull and printed in the Chrome console.
+                              //   Level 5 physics should use the calculated value.
+    start: {
+      north: 0,               // m, start position North of origin
+      east: 0,                // m, start position East of origin
+      headingDeg: 0,          // deg, start heading, clockwise from North
+    },
+  },
+
+  // ---------- Hull shape (Level 2) ----------
+  // Ship axes: x forward, y starboard, z DOWN, origin midships on the waterline.
+  // All x values are metres forward (+) or aft (-) of midships. All GUESSES for a typical 80 m PSV.
+  hull: {
+    transomX: -40.0,          // m, transom (stern end)
+    stemDeckX: 39.8,          // m, stem at deck level (most forward point of the hull above water)
+    stemWaterlineX: 38.6,     // m, stem at the waterline (the stem leans forward = "raked stem")
+    midbodyAftX: -14,         // m, aft end of the parallel midbody (straight-sided middle part)
+    midbodyFwdX: 12,          // m, forward end of the parallel midbody
+    forefootStartX: 32,       // m, where the keel starts to rise towards the stem
+    flareStartX: 20,          // m, where the bow starts to flare (deck wider than waterline)
+    transomBottomZ: 2.2,      // m below waterline, hull bottom at the stern (flat area for the azimuth pods)
+    transomWLNarrowing: 0.4,  // m, how much narrower the waterline is at the transom than midships
+    stemHalfWidth: 0.08,      // m, half thickness of the stem bar
+    entranceShape: 2.4,       // shape power of the bow waterline (bigger = fuller bow)
+    sectionPowerMid: 12,      // section shape power midships (big = box with small bilge radius, about 1.2 m)
+    sectionPowerBow: 2.5,     // section shape power at the bow (small = V/U-shaped)
+    sectionPowerStern: 5,     // section shape power at the transom
+    flarePower: 1.3,          // how the bow flare curves above the waterline
+    bowDeckShape: 2.0,        // shape power of the deck outline at the bow (smaller = finer, more pointed bow)
+    bowDeckFullness: 0.6,     // fullness of the deck outline at the bow (smaller = rounder shoulders)
+    mainDeckAboveWL: 2.0,     // m, cargo deck height above the waterline (aft working deck)
+    forecastleStartX: 8,      // m, where the raised forecastle begins (deck step)
+    forecastleDeckAboveWL: 4.8, // m, forecastle deck height above waterline at its aft end
+    stemDeckAboveWL: 6.3,     // m, forecastle deck height at the stem (deck rises forward = "sheer")
+    bulwarkHeight: 1.1,       // m, bulwark height around the cargo deck
+    forecastleBulwarkHeight: 1.0, // m, bulwark height around the forecastle
+    bulwarkThickness: 0.12,   // m
+    bulb: { backX: 31, tipX: 40.0, centreZ: 4.0, halfWidth: 1.6, halfHeight: 1.9 }, // bulbous bow, m
+    skeg: { thickness: 0.6 }, // m, centre skeg plate thickness (its outline is in hull.js)
+    bilgeKeel: { fromX: -12, toX: 12, width: 0.45 }, // m, bilge keels along the midbody
+    fender: { fromX: -39.6, toX: 30, heightAboveWL: 1.0, radius: 0.28 }, // m, rubber belting along both sides
+    anchor: { x: 35.2, heightAboveWL: 3.4 }, // m, centre of the anchor pockets (both sides)
+    sternRoller: { enabled: true, length: 6.0, radius: 0.5 }, // m. Common on AHTS, rare on pure PSVs: set false to remove
+  },
+
+  // ---------- Superstructure (Level 3) ----------
+  // Ship axes (x forward, y starboard, z DOWN). Heights are given as metres ABOVE the waterline
+  // here (positive) to make them easy to read; the code turns them into z = -height.
+  // All GUESSES for a typical 80 m PSV.
+  superstructure: {
+    baseAboveWL: 4.8,          // m, accommodation sits on the forecastle deck
+    tierHeight: 2.8,           // m, height of one accommodation deck
+    walkway: 0.7,              // m, clear walkway left between the accommodation and the bulwark
+    tiers: [                   // accommodation decks, bottom to top (aftX/fwdX = m from midships)
+      { name: 'A deck', aftX: 10.0, fwdX: 31.0, halfWidth: 8.2 },
+      { name: 'B deck', aftX: 10.0, fwdX: 30.4, halfWidth: 8.2 },
+      { name: 'C deck', aftX: 11.0, fwdX: 29.8, halfWidth: 7.9 },
+    ],
+    bridge: {
+      aftX: 12.0, fwdX: 29.4,  // m, wheelhouse length (reaches aft so the DPO can see down onto the cargo deck)
+      halfWidth: 7.6,          // m
+      height: 3.0,             // m, deck to roof
+      sillHeight: 0.85,        // m, wall below the windows (low, so the DPO can look down onto the deck)
+      consoleHeight: 0.8,      // m, top of the bridge consoles
+      windowTop: 2.75,         // m, top of the window band above the bridge deck
+      frontRake: 0.35,         // m, front windows lean out at the top (stops reflections)
+      wingHalfWidth: 9.3,      // m, bridge wings reach out to here (past the hull side)
+      wingAftX: 24.5,          // m, wings run from here to the bridge front
+      eyeHeight: 1.75,         // m, officer's eye above the bridge deck
+    },
+    funnels: { x: 14.1, y: 6.0, width: 1.6, length: 2.6, topAboveWL: 19.8 }, // twin exhaust casings on the bridge roof (port/stbd)
+  },
+
+  // ---------- Mast (on the bridge roof) ----------
+  mast: {
+    x: 23.6,                   // m, mast foot on the bridge roof
+    height: 7.0,               // m above the bridge roof
+    yardHeight: 4.4,           // m above the roof, the cross-arm (yard)
+    yardHalfSpan: 3.1,         // m
+    radarRpm: [24, 22],        // rev/min of radar1 (X-band) and radar2 (S-band), typical
+  },
+
+  // ---------- DP sensors and their positions (Level 3 draws them, Level 8 uses the positions) ----------
+  // Ship axes: x fwd of midships, y to starboard, z DOWN from the waterline (so above water z < 0).
+  sensors: {
+    dgps1:  { x: 23.6, y: -3.1, z: -21.35, label: 'DGPS 1' },    // GNSS antenna on the port yard arm
+    dgps2:  { x: 23.6, y:  3.1, z: -21.35, label: 'DGPS 2' },    // GNSS antenna on the starboard yard arm
+    anemo1: { x: 23.6, y: -1.1, z: -23.85, label: 'Wind sensor 1' }, // on the mast-top cross bar
+    anemo2: { x: 23.6, y:  1.1, z: -23.85, label: 'Wind sensor 2' },
+    fanbeam: { x: 29.0, y: 0.0, z: -16.9, label: 'Fanbeam laser' }, // on the bridge roof, front edge
+    gyro1:  { x: 18.5, y: -1.5, z: -11.5, label: 'Gyro 1' },     // in the gyro room under the bridge
+    gyro2:  { x: 18.5, y:  0.0, z: -11.5, label: 'Gyro 2' },
+    gyro3:  { x: 18.5, y:  1.5, z: -11.5, label: 'Gyro 3' },
+    mru1:   { x: 0.0, y: -1.0, z: 1.0, label: 'MRU 1' },         // near the centre of motion, inside the hull
+    mru2:   { x: 0.0, y:  1.0, z: 1.0, label: 'MRU 2' },
+    radar1: { x: 25.0, y: 0.0, z: -19.4, label: 'Radar 1 (X-band)' },
+    radar2: { x: 20.0, y: 0.0, z: -17.7, label: 'Radar 2 (S-band)' },
+  },
+
+  // ---------- Sensor models and reference checks (Level 8) ----------
+  // All noise values are 1-sigma (about 2/3 of readings fall inside). GUESSES based on typical equipment.
+  sensorModel: {
+    dgps: { rateHz: 1, noise: 0.5, wander: 0.8, wanderTime: 60 },      // m white noise + slow wander (m, s)
+    fanbeam: { rateHz: 2, rangeNoise: 0.2, bearingNoiseDeg: 0.05, maxRange: 500 },   // laser to the platform reflector
+    tautWire: { rateHz: 2, noise: 0.3, maxOffset: 25 },               // m; works within 25 m of where it landed
+    gyro: { rateHz: 10, noiseDeg: 0.1, offsetsDeg: [0.05, -0.08, 0.12] },   // three gyros, small different errors
+    wind: { rateHz: 2, speedNoiseKn: 0.4, dirNoiseDeg: 3, offsetsDeg: [1.5, -2.0] },
+    mru: { rateHz: 10, noiseDeg: 0.05, offsetsDeg: [0.03, -0.04] },
+    faultJumpM: 10,           // m, size of a test "jump" fault on a position reference
+    faultJumpDeg: 5,          // deg, size of a test "jump" fault on a gyro / MRU / wind sensor
+    faultDriftPerS: 0.15,     // m/s (or deg/s), how fast a test "drift" fault grows
+  },
+  references: {
+    useMruCorrection: true,   // correct antenna positions for roll and pitch (switch in the sensor panel)
+    frozenSeconds: 4,         // s, same reading this long = FROZEN
+    jumpLimit: 4,             // m, a reading moving this much more than the ship could = JUMP
+    jumpHoldSeconds: 10,      // s, a jumped reference stays out at least this long
+    medianLimit: 4,           // m, further than this from the median of the others = REJECTED
+    innovationLimit: 6,       // m, further than this from the estimate (when fewer than 3 refs) = REJECTED
+    gyroLimitDeg: 1.0,        // deg, gyros further apart than this disagree
+    mruLimitDeg: 1.0,         // deg
+    windLimitKn: 5,           // kn, anemometers further apart than this disagree
+    windLimitDeg: 20,         // deg
+  },
+  estimator: {
+    accelNoise: 0.03,         // m/s^2, how much the ship's speed may change unseen (Kalman process noise)
+    yawAccelNoiseDeg: 0.05,   // deg/s^2
+    deadReckoningSeconds: 30, // s, keep estimating without any position reference this long, then POSITION LOST
+  },
+
+  // ---------- Taut wire (starboard side, forward end of the cargo deck) ----------
+  tautWire: {
+    x: 1.5,                    // m, davit position along the ship
+    outreach: 1.8,             // m, boom tip outside the ship's side
+    boomTipAboveWL: 6.2,       // m, height of the sheave at the boom tip
+    weightDiameter: 0.7,       // m, clump weight (about 0.5 t, GUESS)
+    lowerSpeed: 2.0,           // m/s, winch speed (real winches are slower; faster for the demo)
+    label: 'Taut wire',
+  },
+
+  // ---------- Fanbeam reflector target on the platform ----------
+  fanbeamTarget: { northOffset: -25.6, eastOffset: 4.0, up: 16.5 }, // m from the platform centre (on its south face)
+
+  // ---------- Deck equipment ----------
+  deck: {
+    cargoRails: { fromX: -37.5, toX: 5.5, height: 2.6, inset: 0.55, postSpacing: 2.5 }, // tall rails protecting the bulwarks
+    rescueBoat: { x: 1.5, y: -6.6, length: 6.5 },   // fast rescue boat on the port side
+    provisionCrane: { x: 9.0, y: -8.0, boomLength: 7.0 }, // small crane on the forecastle, port
+    liferafts: { x: 21.5, count: 2 },               // liferaft canisters on each side of B deck
+    cargoVisibleAtStart: true,                      // key C shows/hides the deck cargo
+  },
+
+  // ---------- Thruster positions (Level 2 makes the openings, Level 4 fits the thrusters) ----------
+  // 4 thrusters: 2 bow tunnels + 2 stern azimuths (the retractable bow azimuth was removed, 18 Dec 2026).
+  // Power: bus A = bow tunnel 1 + port azimuth, bus B = bow tunnel 2 + starboard azimuth.
+  // Ship axes: x forward of midships, y to starboard, z below the waterline (all metres, GUESSES).
+  // maxRpm = propeller speed at 100 % (GUESSES, typical for these sizes).
+  thrusters: {
+    bowTunnel1: { x: 30.0, z: 3.8, diameter: 1.9, maxRpm: 300, label: 'Bow tunnel 1',
+                  type: 'tunnel', y: 0, maxThrust: 110, bus: 'A' },   // forward bow tunnel, 110 kN, bus A
+    bowTunnel2: { x: 27.0, z: 3.8, diameter: 1.9, maxRpm: 300, label: 'Bow tunnel 2',
+                  type: 'tunnel', y: 0, maxThrust: 110, bus: 'B' },   // aft bow tunnel, 110 kN, bus B
+    sternAzimuthPort: { x: -36.0, y: -5.0, maxRpm: 220, label: 'Azimuth port',
+                  type: 'azimuth', maxThrust: 300, bus: 'A' },        // port stern azimuth pod, 300 kN, bus A
+    sternAzimuthStbd: { x: -36.0, y: 5.0, maxRpm: 220, label: 'Azimuth stbd',
+                  type: 'azimuth', maxThrust: 300, bus: 'B' },        // starboard stern azimuth pod, 300 kN, bus B
+  },
+
+  // ---------- Thruster model and thrust allocation (Level 6) ----------
+  thrusterModel: {
+    thrustRampPercentPerS: 20, // %/s, thrust changes 0 -> 100 % in about 5 s
+    slewRateDegPerS: 10,       // deg/s, azimuth turning speed
+    reduceThrustWhileTurning: true, // azimuth thrust x cos(angle error): no pushing the wrong way while turning
+  },
+  allocation: {
+    forbiddenZoneHalfDeg: 20,  // deg either side of the line between the two stern pods (no blowing into each other)
+    minAzimuthThrust: 0.02,    // fraction of max; below this an azimuth keeps its last angle (stops it hunting)
+    redistributePasses: 3,     // after clipping, share out what is left this many times
+  },
+
+  // ---------- Vessel physics (Level 5): 3 degrees of freedom (surge, sway, yaw) ----------
+  // All GUESSES / model values, tuned so the ship "feels" like a 5,000 t PSV.
+  physics: {
+    useHullDisplacement: false, // false = use vessel.displacementTonnes (5,000 t, the brief);
+                                // true  = use the 6,725 t that the 3D hull actually floats at
+    addedMassSurge: 0.10,     // extra water dragged along going ahead/astern = 10 % of the ship's mass
+    addedMassSway: 0.80,      // going sideways drags much more water = 80 % of the mass
+    radiusOfGyration: 20,     // m, yaw inertia Iz = mass x 20^2 (about 25 % of the 80 m length)
+    addedInertiaYaw: 0.60,    // extra yaw inertia from the water = 60 % of Iz (GUESS)
+    // Damping (water resistance) = linear x speed + quadratic x speed x |speed|
+    // Tuned: 300 kN sideways -> 1.50 kn drift; 300 kN ahead -> 3.9 kn;
+    //        coasting stops (below 0.05 kn) in about 2 min (sway) to 2.5-3 min (surge).
+    surgeLinear: 1.3e5,       // N per (m/s)
+    surgeQuadratic: 1.0e4,    // N per (m/s)^2
+    swayLinear: 2.0e5,        // N per (m/s)
+    swayQuadratic: 2.45e5,    // N per (m/s)^2
+    yawLinear: 8.0e7,         // N·m per (rad/s)
+    yawQuadratic: 1.3e11,     // N·m per (rad/s)^2  -> 10,800 kN·m gives about 0.5 deg/s
+  },
+
+  // ---------- Debug push keys (Level 5): arrows, Q / E, R ----------
+  // From Level 6 the keys set a DEMAND that goes through thrust allocation (they no longer push the hull).
+  debugPush: {
+    force: 300,               // kN, arrow keys demand this force ahead/astern/port/starboard
+    turnMoment: 10800,        // kN·m, Q / E demand this turning moment (= 300 kN at the 36 m stern lever)
+  },
+
+  // ---------- Track trail on the water (Level 5) ----------
+  trail: {
+    seconds: 120,             // s, length of the trail (last 2 minutes)
+    sampleEvery: 1.0,         // s, one point per second
+    heightAboveSea: 0.2,      // m, drawn just above the water so it is not hidden
+    colour: 0xffd34d,         // yellow
+  },
+
+  // ---------- Thruster 3D parts (Level 4) ----------
+  // Angle convention for azimuths: direction of THRUST, degrees clockwise from the bow
+  //   (0 = pushes the ship ahead, 90 = pushes the stern to starboard, 180 = astern).
+  // Tunnel rpm sign: + pushes the bow to STARBOARD (water jets out of the port opening).
+  thrusterVisual: {
+    slewRateDegPerS: 30,      // deg/s, the 3D pod only FOLLOWS the simulated angle (the real limit, 10 deg/s, is in thrusterModel)
+    maxSpinRadPerFrame: 0.6,  // rad, cap on propeller turn per drawn frame (stops the "wagon wheel" effect)
+    blades: 4,                // blades per propeller
+    tunnel: {
+      propDiameter: 1.82,     // m, propeller inside the 1.9 m tunnel (40 mm tip gap)
+      hubRatio: 0.34,         // hub diameter / propeller diameter
+      pitchRatio: 1.0,        // pitch / diameter (blade twist comes from this)
+      skewDeg: 8,             // deg, how far the blade tips sweep back
+      bladeAreaRatio: 0.6,    // blade area / disc area
+      propOffset: 0.55,       // m, propeller centre to starboard of the gearbox centre
+      grilleBarSpacing: 0.3,  // m, distance between grille bars over the tunnel openings
+      grilleBarRadius: 0.035, // m
+    },
+    azimuth: {
+      propDiameter: 2.4,      // m (GUESS for 300 kN)
+      propCentreBelowWL: 4.4, // m, propeller shaft depth (nozzle bottom stays at the keel line, 6 m)
+      hubRatio: 0.3,
+      pitchRatio: 1.0,
+      skewDeg: 10,
+      bladeAreaRatio: 0.65,
+      propAftOfColumn: 1.55,  // m, propeller behind the steering column (pusher type)
+      nozzleLength: 1.2,      // m, duct length (0.5 x diameter, "19A" style)
+      nozzleThickness: 0.34,  // m, thickest part of the duct wall
+      podLength: 3.0,         // m, gearbox housing length
+      podRadius: 0.55,        // m
+      strutChord: 1.9,        // m, steering column fore-aft length (streamlined)
+      strutThickness: 0.7,    // m
+    },
+  },
+
+  // ---------- Prop wash (Level 4, visual only) ----------
+  propWash: {
+    maxBubbles: 4000,         // total bubbles alive at once (all thrusters)
+    bubblesPerSecAzimuth: 450, // emitted per second at 100 % rpm
+    bubblesPerSecTunnel: 250,
+    jetSpeed: 9,              // m/s, bubble speed leaving a propeller at 100 %
+    bubbleLife: 2.8,          // s
+    riseSpeed: 0.35,          // m/s, how fast bubbles drift up
+    foamLengthAt100: 45,      // m, surface wake patch length behind a stern azimuth at 100 %
+    foamWidthAt100: 12,       // m
+  },
+  thrusterBarsVisible: true,  // thruster load bars (key P) shown when the page opens
+  sensorPanelVisible: true,   // DP sensor debug panel (key S) shown when the page opens
+
+  // ---------- Sea area ----------
+  environment: {
+    seaLevel: 0,              // m, height of the calm water surface in the 3D world
+    waterDepth: 100,          // m, depth at the site (GUESS; used by taut wire from Level 3)
+  },
+
+  // ---------- Weather (Level 7) ----------
+  // Directions: wind and waves = where they COME FROM; current = where it SETS TOWARDS
+  // (the normal way mariners state them). All degrees true, clockwise from North.
+  weather: {
+    start: 'Moderate',        // preset used when the page opens
+    presets: {
+      Calm:            { windKn: 4,  windFromDeg: 50, currentKn: 0.2, currentToDeg: 225, waveHs: 0.3, waveFromDeg: 50, gusts: false },
+      Moderate:        { windKn: 15, windFromDeg: 50, currentKn: 0.7, currentToDeg: 225, waveHs: 1.5, waveFromDeg: 45, gusts: true },
+      Rough:           { windKn: 30, windFromDeg: 50, currentKn: 1.5, currentToDeg: 225, waveHs: 3.0, waveFromDeg: 45, gusts: true },
+      'North Sea storm': { windKn: 50, windFromDeg: 50, currentKn: 2.0, currentToDeg: 225, waveHs: 6.0, waveFromDeg: 40, gusts: true },
+    },
+    airDensity: 1.225,        // kg/m3
+    waterDensity: 1025,       // kg/m3, sea water
+    gravity: 9.81,            // m/s2
+  },
+
+  // Wind force: F = 0.5 x air density x C x area x (relative wind speed)^2
+  // Coefficient shapes from Fossen (2011) "Handbook of Marine Craft Hydrodynamics":
+  //   Cx = -cx cos(g), Cy = -cy sin(g), Cn = -cn sin(2g), g = angle the wind comes from, off the bow.
+  wind: {
+    frontalArea: 250,         // m2, above-water area seen from ahead (GUESS for an 80 m PSV)
+    sideArea: 900,            // m2, above-water area seen from the side
+    cx: 0.7,                  // head-on drag coefficient (Fossen: 0.5 - 0.9)
+    cy: 0.9,                  // beam drag coefficient   (Fossen: 0.7 - 0.95)
+    cn: 0.08,                 // yaw coefficient          (Fossen: 0.05 - 0.2)
+    accommodationLever: 6,    // m, centre of the side area is this far FORWARD of midships
+                              //    (tall accommodation forward), so a side wind also turns the bow
+    gustMax: 0.30,            // gusts up to +30 % of the mean wind
+    gustMin: -0.15,           // and lulls down to -15 %
+    gustTimeMin: 5,           // s, a gust lasts 5 ...
+    gustTimeMax: 20,          // ... to 20 s
+    gustDirectionDeg: 6,      // deg, the wind direction also wanders this much in gusts
+  },
+
+  // Current: the hull's water resistance (config.physics damping) acts on the speed
+  // THROUGH THE WATER, so a current pushes the ship by the same formula.
+  //   quadratic part = 0.5 x water density x C x area:
+  //   sway  0.5 x 1025 x 1.00 x 480 m2 = 2.46e5  (physics.swayQuadratic)
+  //   surge 0.5 x 1025 x 0.18 x 110 m2 = 1.01e4  (physics.surgeQuadratic)
+  current: {
+    sideArea: 480,            // m2, underwater side area (80 m x 6 m)
+    frontalArea: 110,         // m2, underwater frontal area (18 m x 6 m)
+  },
+
+  // Waves: a few long-crested wave trains around the main direction (the same ones drawn on the sea)
+  waves: {
+    components: 5,            // number of wave trains added together
+    spreadDeg: 25,            // deg, directions spread either side of the main direction
+    periodFactor: 4.2,        // s, peak period Tp = 4.2 x sqrt(Hs)   (3 m -> 7.3 s, 6 m -> 10.3 s, GUESS)
+    // Slow wave drift force = (1/16) x rho x g x Hs^2 x length x coefficient (GUESS coefficients)
+    driftSurge: 0.15,         // x beam (18 m) for head/following seas
+    driftSway: 0.15,          // x length (80 m) for beam seas
+    driftYaw: 0.02,           // x length^2 for the yaw moment
+    driftSlowVary: 0.35,      // the drift force wanders +/- 35 % over about a minute
+    fadeRadius: 1500,         // m, waves fade out beyond this distance from the ship (sea mesh is coarser there)
+  },
+
+  // How the hull moves in waves: each motion is a spring-mass system driven by the waves
+  shipMotion: {
+    heavePeriod: 6.0, heaveDamping: 0.35,  // s, natural period; damping ratio
+    pitchPeriod: 6.0, pitchDamping: 0.30,
+    rollPeriod: 9.0,  rollDamping: 0.18,   // roll: long period, lightly damped (ships roll the most)
+    maxRollDeg: 25, maxPitchDeg: 10,       // safety limits for the picture
+  },
+
+  // ---------- Sun and sky ----------
+  sun: {
+    elevationDeg: 14,         // deg above horizon (low sun = long golden reflections)
+    azimuthDeg: 200,          // deg, bearing of the sun, clockwise from North
+    lightIntensity: 2.2,      // strength of the direct sunlight on objects
+    shadowMapSize: 2048,      // px, shadow detail (lower to 1024 on a weak GPU)
+    shadowArea: 60,           // m, half-size of the square around the ship where shadows are drawn
+  },
+  sky: {
+    turbidity: 8,             // haze in the air (2 = very clear, 20 = very hazy)
+    rayleigh: 1.6,            // blue scattering of the sky
+    mieCoefficient: 0.005,    // size of the bright glow around the sun
+    mieDirectionalG: 0.8,     // how tight that glow is
+    size: 15000,              // m, size of the sky dome box
+  },
+
+  // ---------- Sea surface (Three.js Water) ----------
+  sea: {
+    size: 12000,              // m, width of the sea plane (edge is hidden by fog)
+    reflectionTextureSize: 512, // px, reflection image size (raise to 1024 on a strong GPU)
+    waterColour: 0x002a3d,    // deep-sea blue-green
+    sunColour: 0xfff2dd,      // colour of the sun glitter
+    distortionScale: 3.7,     // how much the ripples bend the reflection
+    rippleScale: 3.0,         // bigger = smaller ripples (the "size" uniform of Water)
+    rippleSpeed: 0.6,         // how fast the ripple pattern moves
+    normalMapSize: 256,       // px, size of the ripple texture made in code
+    normalMapWaves: 70,       // number of little waves mixed into that texture
+  },
+
+  // ---------- Fog ----------
+  fog: {
+    colour: 0xaebfcc,         // hazy grey-blue at the horizon
+    near: 900,                // m, fog starts
+    far: 5500,                // m, fully foggy (hides the edge of the sea plane)
+  },
+  underwater: {
+    colour: 0x0b4a5c,         // blue-green water colour seen from below
+    near: 0.5,                // m, underwater fog starts
+    far: 75,                  // m, visibility underwater (GUESS: fairly clear open water)
+    surfaceColour: 0x6fc2d6,  // colour of the surface seen from below
+    surfaceOpacity: 0.75,
+  },
+
+  // ---------- Offshore platform (drilling + production, fixed steel jacket) ----------
+  // The detailed sizes of each part live in src/scene/platform/*.js, marked "GUESS".
+  // These are the main numbers the rest of the simulator needs.
+  platform: {
+    north: 150,               // m, position of the platform centre North of origin
+    east: 0,                  // m, position East of origin
+    headingDeg: 0,            // deg, 0 = model's North side faces North (helideck at the West end)
+    deckEastWest: 60,         // m, topsides deck length East-West (model value)
+    deckNorthSouth: 50,       // m, topsides deck width North-South (model value)
+    deckLevels: [15, 25, 35], // m above sea level: cellar deck, main deck, top deck
+    topDeck: 35,              // m above sea level, top deck
+    craneReachSouth: 45,      // m, crane boom tip reaches this far South of the platform centre
+    derrickTop: 92,           // m above sea level, top of the derricks
+  },
+
+  // ---------- Reference buoy ----------
+  buoy: {
+    north: 0,                 // m, at the origin so drift from the start point is easy to see
+    east: 0,
+    diameter: 1.6,            // m
+    heightAboveWater: 1.2,    // m (kept below the 1.5 m freeboard so it does not poke through the ship)
+  },
+
+  // ---------- Cameras ----------
+  // Ship-relative offsets: forward (+ towards bow), starboard (+ to the right), up (+ above sea level).
+  cameras: {
+    fov: 55,                  // deg, vertical field of view
+    near: 0.3,                // m, nearest visible distance
+    far: 20000,               // m, farthest visible distance
+    orbit: { forward: -110, starboard: 90, up: 55, minDistance: 25, maxDistance: 1500 },
+    bridge: { forward: 27.4, starboard: 0, up: 15.0, lookAhead: 300 }, // eye behind the forward bridge console
+    bridgeAft: { forward: 13.6, starboard: 0, up: 15.3, lookAtForward: -12, lookAtUp: 0 }, // DPO at the aft DP console, looking down over the cargo deck
+    topDown: { height: 280 },
+    sternQuarter: { forward: -75, starboard: 45, up: 22 },
+    platform: { up: 39, outsideDeck: 1, lookAtUp: 3 },  // camera at the South edge of the top deck, looking at the ship
+    underwater: { forward: -55, starboard: 28, up: -12, lookAtUp: -5 },
+    // Level 4 close-ups (underwater). look* = the ship point the camera looks at.
+    sternThrusters: { forward: -52, starboard: 12, up: -5.5, lookForward: -36, lookStarboard: 0, lookUp: -4.2 },
+    bowThrusters: { forward: 34, starboard: 16, up: -2.5, lookForward: 28.5, lookStarboard: 7, lookUp: -3.8 },
+  },
+
+  // ---------- HUD ----------
+  hud: {
+    updateHz: 5,              // how often the numbers on screen refresh
+  },
+};
