@@ -172,55 +172,6 @@ let lastTime = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
 
-// ---------- Click on the water to place the DP setpoint (AUTO POSITION) ----------
-const raycaster = new THREE.Raycaster();
-const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CONFIG.environment.seaLevel);
-const clickPoint = new THREE.Vector3();
-let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;   // it was a drag (orbit), not a click
-  if (dp.state.mode !== 'POSITION') return;
-  const r = renderer.domElement.getBoundingClientRect();
-  const ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
-  raycaster.setFromCamera(ndc, cams.camera);
-  if (!raycaster.ray.intersectPlane(seaPlane, clickPoint)) return;
-  const north = -clickPoint.z, east = clickPoint.x;
-  if (Math.hypot(north - ship.north, east - ship.east) > 500) return;   // ignore clicks near the horizon
-  dp.setSetpoint(north, east);
-});
-
-// ---------- Test mode: 5 minutes of Rough weather on DP, run as fast as possible ----------
-// Uses the TRUE position only to score the result (like an examiner with a tape measure).
-function runDpTest(minutes = 5) {
-  physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset();
-  env.applyPreset('Rough');
-  const heading = dp.state.setpoint.headingDeg || 0;
-  ship.headingDeg = heading;
-  const steps = (s) => { for (let i = 0; i < s * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); };
-  steps(5);                                            // let the sensors and Kalman filter start
-  dp.setMode('POSITION', nav.estimate());
-  dp.setHeading(heading);
-  const sp = { ...dp.state.setpoint };
-  let maxPos = 0, maxHdg = 0, maxPosLate = 0, sumLoad = 0, n = 0;
-  const total = minutes * 60 * CONFIG.sim.physicsHz;
-  for (let i = 0; i < total; i++) {
-    physicsStep(PHYSICS_DT);
-    const ep = Math.hypot(ship.north - sp.north, ship.east - sp.east);
-    const eh = Math.abs(((ship.headingDeg - sp.headingDeg + 540) % 360) - 180);
-    maxPos = Math.max(maxPos, ep); maxHdg = Math.max(maxHdg, eh);
-    if (i > 60 * CONFIG.sim.physicsHz) maxPosLate = Math.max(maxPosLate, ep);
-    sumLoad += thrusterModel.list.reduce((s, t) => s + Math.abs(t.thrust) / t.maxThrust, 0) / thrusterModel.list.length; n++;
-  }
-  const text = `5-min Rough test at heading ${Math.round(sp.headingDeg)}° (${dp.gains().name} gains): `
-    + `largest position error ${maxPos.toFixed(2)} m (${maxPosLate.toFixed(2)} m after the first minute), `
-    + `largest heading error ${maxHdg.toFixed(2)}°, average thruster load ${(100 * sumLoad / n).toFixed(0)} %.`;
-  console.log(text);
-  return text + (maxPos > 5 ? ' Tip: press Head into weather two or three times, then run the test again.' : '');
-}
-
-const dpPanel = createDpPanel(document.getElementById('dpPanel'), dp, nav, allocator, runDpTest);
-
   // Real time since last frame, capped (e.g. after switching browser tabs)
   const frameTime = Math.min((now - lastTime) / 1000, CONFIG.sim.maxFrameTime);
   lastTime = now;
