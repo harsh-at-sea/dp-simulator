@@ -123,6 +123,30 @@ export const CONFIG = {
     radar2: { x: 20.0, y: 0.0, z: -17.7, label: 'Radar 2 (S-band)' },
   },
 
+  // ---------- DP controller (Level 9) ----------
+  // Gains come from the ship's mass and a chosen "loop period" (how fast the DP pulls back):
+  //   Kp = mass x w^2,  Kd = 2 x 0.9 x mass x w - hull damping,  Ki = Kp / integral time,  w = 2 pi / period
+  // Masses: surge 5.5e6 kg, sway 9.0e6 kg, yaw 3.2e9 kg m2 (from config.physics).
+  dpController: {
+    startGains: 'Normal',
+    gainSets: {                // loop periods in seconds (longer = softer, less thruster work)
+      Relaxed: { posPeriod: 150, yawPeriod: 100, integralTime: 90 },
+      Normal:  { posPeriod: 100, yawPeriod: 70,  integralTime: 50 },
+      Tight:   { posPeriod: 65,  yawPeriod: 45,  integralTime: 35 },
+    },
+    damping: 0.9,              // damping ratio of the position / heading loop (0.9 = no overshoot to speak of)
+    integralLimit: { X: 450, Y: 400, N: 15000 },   // kN, kN, kN·m: most the integral may ask for
+    demandLimit: { X: 650, Y: 520, N: 18000 },     // kN, kN, kN·m: most the controller may ask for
+    windFeedForward: 0.9,      // share of the estimated wind force answered at once (1 = all of it)
+    windFilterSeconds: 2,      // s, smooth the measured wind a little before using it
+    setpointSpeed: 0.3,        // m/s, the setpoint walks to a new position at this speed
+    setpointTurnRate: 0.3,     // deg/s (18 deg/min), and turns at this rate. Real DP: 10-30 deg/min; this ship turns 30 deg/min at most
+    stepMetres: 10,            // m, size of the N/S/E/W setpoint buttons
+    stepDeg: 10,               // deg, size of the heading buttons
+    weatherFilterSeconds: 60,  // s, "head into weather" uses the average DP force over about a minute
+  },
+  dpPanelVisible: true,        // DP control panel (key D) shown when the page opens
+
   // ---------- Sensor models and reference checks (Level 8) ----------
   // All noise values are 1-sigma (about 2/3 of readings fall inside). GUESSES based on typical equipment.
   sensorModel: {
@@ -201,7 +225,10 @@ export const CONFIG = {
   allocation: {
     forbiddenZoneHalfDeg: 20,  // deg either side of the line between the two stern pods (no blowing into each other)
     minAzimuthThrust: 0.02,    // fraction of max; below this an azimuth keeps its last angle (stops it hunting)
-    redistributePasses: 3,     // after clipping, share out what is left this many times
+    sweeps: 25,                // share-out rounds: each thruster in turn makes up what is still missing
+    headingPriority: 4,        // a missed turn counts 4 x more than a missed push (heading first, like real DP)
+    headingLever: 20,          // m, turns kN·m into "equivalent kN" when comparing misses
+    effortPenalty: 0.002,      // small cost on thrust, so the 300 kN pods do more than the 110 kN tunnels
   },
 
   // ---------- Vessel physics (Level 5): 3 degrees of freedom (surge, sway, yaw) ----------
@@ -286,7 +313,7 @@ export const CONFIG = {
     foamWidthAt100: 12,       // m
   },
   thrusterBarsVisible: true,  // thruster load bars (key P) shown when the page opens
-  sensorPanelVisible: true,   // DP sensor debug panel (key S) shown when the page opens
+  sensorPanelVisible: false,  // DP sensor debug panel (key S) shown when the page opens
 
   // ---------- Sea area ----------
   environment: {

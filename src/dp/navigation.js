@@ -3,7 +3,8 @@
 //   sensor readings -> voting (gyros, wind, MRU) -> position references
 //   (convert + check + weight) -> Kalman filter -> estimated state.
 // Nothing here reads the true physics state: only sensors.js does that.
-// Level 9's DP controller will use navigation.estimate() and .wind().
+// The DP controller (Level 9) uses nav.estimate() and nav.wind().
+// reset() starts the filter again (used when the ship is moved by hand: R key, test mode).
 // =============================================================
 
 import { createVoting } from './voting.js';
@@ -11,21 +12,23 @@ import { createReferences } from './references.js';
 import { createEstimator } from './estimator.js';
 
 export function createNavigation(sensors) {
-  const voting = createVoting(sensors);
-  const references = createReferences(sensors);
-  const estimator = createEstimator();
-
-  function update(dt, t) {
-    const voted = voting.update(t);
-    const est = estimator.out.mode === 'STARTING' ? null : estimator.out;   // no estimate until the first fix
-    const accepted = references.update(t, voted, est);
-    estimator.update(dt, t, accepted, voted.heading.value);
-    return estimator.out;
-  }
-
-  return {
-    update, voting, references, estimator,
-    estimate: () => estimator.out,          // { north, east, headingDeg, u, v, rDegS, sigmaPos, valid, mode, ... }
-    wind: () => voting.out.wind,            // relative wind { speedKn, fromDeg (off the bow), status }
+  const nav = {
+    voting: null, references: null, estimator: null,
+    update(dt, t) {
+      const voted = nav.voting.update(t);
+      const est = nav.estimator.out.mode === 'STARTING' ? null : nav.estimator.out;   // no estimate until the first fix
+      const accepted = nav.references.update(t, voted, est);
+      nav.estimator.update(dt, t, accepted, voted.heading.value);
+      return nav.estimator.out;
+    },
+    estimate: () => nav.estimator.out,      // { north, east, headingDeg, u, v, rDegS, sigmaPos, valid, mode, ... }
+    wind: () => nav.voting.out.wind,        // relative wind { speedKn, fromDeg (off the bow), status }
+    reset() {
+      nav.voting = createVoting(sensors);
+      nav.references = createReferences(sensors);
+      nav.estimator = createEstimator();
+    },
   };
+  nav.reset();
+  return nav;
 }

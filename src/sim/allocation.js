@@ -1,31 +1,30 @@
 // =============================================================
-// allocation.js — thrust allocation (Level 6).
+// allocation.js — thrust allocation (Level 6, improved in Level 9).
 // Question: "the ship needs X kN ahead, Y kN to starboard and N kN·m of
 // turn. How hard should each thruster push, and which way?"
 //
 // HOW IT DECIDES (plain words):
-//  1. Every thruster is written as "pushing pieces":
-//       a tunnel has one piece (sideways);
-//       an azimuth has two (a fore-aft piece and a sideways piece),
-//       because it can point any way.
-//     Each piece adds to X, Y and N:  N = x * sideways - y * fore-aft.
-//  2. Three equations (X, Y, N) but six pieces: many answers work.
-//     We take the one that uses the LEAST effort, where effort is measured
-//     against each thruster's size (weight = 1 / max thrust^2). So the big
-//     300 kN azimuths do more of the work than the 110 kN tunnels.
-//     This is the "weighted pseudo-inverse":
+//  1. Every thruster is written as "pushing pieces": a tunnel has one
+//     (sideways); an azimuth has two (fore-aft and sideways), because it can
+//     point any way. Each piece adds to X, Y and N:  N = x * sideways - y * fore-aft.
+//  2. FIRST GUESS — the weighted pseudo-inverse: three equations (X, Y, N) but
+//     six pieces, so many answers work; take the one with the least effort
+//     measured against each thruster's size (weight = 1 / max thrust^2):
 //         f = W^-1 B^T (B W^-1 B^T)^-1 tau
-//     B = how each piece affects X, Y, N;  tau = demand;  f = the pieces.
-//  3. Turn the two azimuth pieces back into a thrust and an angle.
-//  4. Clip to the limits. If any thruster would go over 100 %, the whole push
-//     is turned down TOGETHER until the first one reaches 100 % (so the push
-//     keeps its direction and does not upset the heading). An azimuth must not
-//     point into its FORBIDDEN ZONE (±20 deg either side of blowing into the
-//     other pod); it is moved to the zone edge instead.
-//  5. Whatever demand is now missing is SHARED OUT again over the thrusters
-//     that still have spare capacity (a few passes), clipped the same way.
-//  6. Report how much of the demand was achieved.
-// Failed (unavailable) thrusters are simply left out of the sums.
+//  3. RESPECT THE LIMITS AND SHARE OUT — the first guess may ask a thruster for
+//     more than 100 %, or point a stern pod into its forbidden zone. So, one
+//     thruster at a time, each thruster looks at what is STILL MISSING and moves
+//     to the setting that makes up as much of it as it can, then is clipped:
+//       - no thruster above its maximum,
+//       - a stern pod never points into its forbidden zone (±20 deg either side
+//         of blowing into the other pod); it sits on the zone edge on the side
+//         it is already on, so it never has to swing the long way round.
+//     Going round all thrusters 25 times shares the work out until nothing better
+//     can be found. Heading (N) gets priority over position when not everything
+//     can be done, like real DP systems: losing heading puts the ship beam-on to
+//     the weather, which is worse.
+//  4. Report how much of the demand was achieved.
+// Failed (unavailable) thrusters are simply left out.
 // Runs at the DP rate (10 Hz); the thruster model then ramps to the commands.
 // =============================================================
 
@@ -43,16 +42,13 @@ function inv3(m) {
           C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
 }
 
-// Weighted minimum-effort solution for the given pieces and demand tau = [X, Y, N]
-function solve(pieces, tau) {
+// Weighted minimum-effort (pseudo-inverse) solution for the given pieces and demand tau = [X, Y, N]
+function pseudoInverse(pieces, tau) {
   if (pieces.length === 0) return [];
-  // M = B W^-1 B^T (3 x 3); W^-1 = capacity^2 for each piece
   const M = new Array(9).fill(0);
   for (const p of pieces) for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) M[r * 3 + c] += p.b[r] * p.w * p.b[c];
-  // A tiny extra on the diagonal keeps it solvable when some direction is impossible
-  // (for example only the tunnels left: nothing can push ahead).
-  const eps = 1e-6 * (M[0] + M[4] + M[8] + 1);
-  M[0] += eps; M[4] += eps; M[8] += eps * 1e3;
+  const eps = 1e-6 * (M[0] + M[4] + M[8] + 1);       // keeps it solvable if some direction is impossible
+  M[0] += eps; M[4] += eps; M[8] += eps;
   const Mi = inv3(M);
   if (!Mi) return pieces.map(() => 0);
   const lam = [0, 1, 2].map((r) => Mi[r * 3] * tau[0] + Mi[r * 3 + 1] * tau[1] + Mi[r * 3 + 2] * tau[2]);
@@ -61,66 +57,74 @@ function solve(pieces, tau) {
 
 export function createAllocator(model) {
   const A = CONFIG.allocation;
+  const half = A.forbiddenZoneHalfDeg;
+  // How much a missed kN·m of turn "costs" compared with a missed kN of push:
+  // 1/lever^2 (20 m) x priority. A small effort cost prefers the big pods over the tunnels.
+  const wN = A.headingPriority / (A.headingLever * A.headingLever);
+  const effort = (t) => A.effortPenalty * (300 / t.maxThrust) ** 2;
   const last = { demand: { X: 0, Y: 0, N: 0 }, achieved: { X: 0, Y: 0, N: 0 }, percent: { X: 100, Y: 100, N: 100 } };
+
+  // Keep an azimuth force (fx, fy) inside its limits: max thrust, and out of the forbidden zone
+  function limitAzimuth(t, fx, fy) {
+    let mag = Math.hypot(fx, fy);
+    if (mag > t.maxThrust) { fx *= t.maxThrust / mag; fy *= t.maxThrust / mag; mag = t.maxThrust; }
+    if (mag < 1e-9 || t.forbiddenCentre === null) return [fx, fy];
+    const ang = Math.atan2(fy, fx) * RAD2DEG;
+    if (Math.abs(wrap180(ang - t.forbiddenCentre)) >= half) return [fx, fy];
+    // Inside the zone: slide to the zone edge on the side the pod is already on,
+    // keeping only the part of the push that points along that edge
+    const side = wrap180(t.angle - t.forbiddenCentre) || wrap180(ang - t.forbiddenCentre) || 1;
+    const edge = (t.forbiddenCentre + Math.sign(side) * half) * DEG2RAD;
+    const ux = Math.cos(edge), uy = Math.sin(edge);
+    const along = Math.max(0, fx * ux + fy * uy);
+    return [along * ux, along * uy];
+  }
 
   // demand: { X kN, Y kN, N kN·m }  ->  sets cmdThrust / cmdAngle on every thruster
   function allocate(demand) {
     const tau = [demand.X, demand.Y, demand.N];
     const live = model.list.filter((t) => t.available);
-    // Working forces per thruster: fx, fy (kN, ship axes)
-    const F = new Map(live.map((t) => [t, { fx: 0, fy: 0, full: false }]));
 
-    for (let pass = 0; pass <= A.redistributePasses; pass++) {
-      // What is still missing?
-      const got = sum(F);
-      const rest = [tau[0] - got.X, tau[1] - got.Y, tau[2] - got.N];
-      if (Math.hypot(rest[0], rest[1], rest[2] / 30) < 0.5) break;   // close enough (N scaled by ~a lever arm)
+    // ---- Step 2: first guess from the weighted pseudo-inverse ----
+    const pieces = [];
+    for (const t of live) {
+      const w = t.maxThrust * t.maxThrust;
+      if (t.type === 'azimuth') pieces.push({ t, part: 'fx', b: [1, 0, -t.y], w });
+      pieces.push({ t, part: 'fy', b: [0, 1, t.x], w });
+    }
+    const f0 = pseudoInverse(pieces, tau);
+    const F = new Map(live.map((t) => [t, { fx: 0, fy: 0 }]));
+    pieces.forEach((p, k) => { F.get(p.t)[p.part] = f0[k]; });
 
-      // Pieces from thrusters that still have room
-      const pieces = [];
+    // ---- Step 3: respect the limits, then share out, thruster by thruster ----
+    for (const t of live) {                          // clip the first guess
+      const s = F.get(t);
+      if (t.type === 'tunnel') s.fy = Math.max(-t.maxThrust, Math.min(t.maxThrust, s.fy));
+      else [s.fx, s.fy] = limitAzimuth(t, s.fx, s.fy);
+    }
+    for (let sweep = 0; sweep < A.sweeps; sweep++) {
       for (const t of live) {
-        if (F.get(t).full) continue;
-        const w = t.maxThrust * t.maxThrust;
-        if (t.type === 'azimuth') pieces.push({ t, part: 'fx', b: [1, 0, -t.y], w });
-        pieces.push({ t, part: 'fy', b: [0, 1, t.x], w });
-      }
-      if (pieces.length === 0) break;
-      const f = solve(pieces, rest);
-      const add = new Map();
-      pieces.forEach((p, k) => {
-        const a = add.get(p.t) || { dfx: 0, dfy: 0 };
-        a[p.part === 'fx' ? 'dfx' : 'dfy'] += f[k];
-        add.set(p.t, a);
-      });
-
-      // Clip by turning the WHOLE extra push down together (factor k, 0..1) until the
-      // first thruster reaches 100 %. The push keeps its direction and its turn balance.
-      let k = 1;
-      for (const [t, a] of add) k = Math.min(k, roomFactor(t, F.get(t), a));
-      for (const [t, a] of add) {
         const s = F.get(t);
-        s.fx += k * a.dfx; s.fy += k * a.dfy;
-        if (roomFactor(t, s, a) < 1e-3) s.full = true;   // this one is at 100 %: no more work for it
-      }
-
-      // Forbidden zone: an azimuth pointing into it is moved to the nearer edge
-      // (keeping only the useful part of its push) and gets no more work
-      for (const t of live) {
-        if (t.type !== 'azimuth') continue;
-        const s = F.get(t);
-        const mag = Math.hypot(s.fx, s.fy);
-        const ang = Math.atan2(s.fy, s.fx) * RAD2DEG;
-        if (mag < 1e-6 || !model.inZone(t, ang)) continue;
-        const off = wrap180(ang - t.forbiddenCentre);
-        const edge = t.forbiddenCentre + Math.sign(off || 1) * A.forbiddenZoneHalfDeg;
-        const m2 = mag * Math.max(0, Math.cos((ang - edge) * DEG2RAD));
-        s.fx = m2 * Math.cos(edge * DEG2RAD);
-        s.fy = m2 * Math.sin(edge * DEG2RAD);
-        s.full = true;
+        // What is still missing if this thruster did nothing?
+        const got = sum(F);
+        const r = [tau[0] - got.X + s.fx, tau[1] - got.Y + s.fy, tau[2] - got.N + (t.x * s.fy - t.y * s.fx)];
+        const lam = effort(t);
+        if (t.type === 'tunnel') {
+          // best sideways push for the missing Y and N (1 unknown)
+          const best = (r[1] + wN * t.x * r[2]) / (1 + wN * t.x * t.x + lam);
+          s.fy = Math.max(-t.maxThrust, Math.min(t.maxThrust, best));
+        } else {
+          // best (fx, fy) for the missing X, Y and N (2 unknowns: a 2 x 2 solve), then clip
+          const a11 = 1 + wN * t.y * t.y + lam, a12 = -wN * t.x * t.y, a22 = 1 + wN * t.x * t.x + lam;
+          const b1 = r[0] - wN * t.y * r[2], b2 = r[1] + wN * t.x * r[2];
+          const det = a11 * a22 - a12 * a12;
+          const fx = (a22 * b1 - a12 * b2) / det, fy = (a11 * b2 - a12 * b1) / det;
+          [s.fx, s.fy] = limitAzimuth(t, fx, fy);
+        }
       }
     }
 
-    // Write the commands
+    // ---- Write the commands ----
     for (const t of model.list) {
       if (!t.available) { t.cmdThrust = 0; continue; }
       const s = F.get(t);
@@ -131,30 +135,13 @@ export function createAllocator(model) {
       t.cmdAngle = wrap360(Math.atan2(s.fy, s.fx) * RAD2DEG);
     }
 
-    // How much of the demand do the commands deliver?
+    // ---- Step 4: how much of the demand do the commands deliver? ----
     const got = sum(F);
     const pct = (want, have) => (Math.abs(want) < 1 ? 100 : Math.max(0, Math.min(100, (have / want) * 100)));
     last.demand = { ...demand };
     last.achieved = got;
     last.percent = { X: pct(demand.X, got.X), Y: pct(demand.Y, got.Y), N: pct(demand.N, got.N) };
     return last;
-  }
-
-  // How much of the extra push a (dfx, dfy) this thruster can still take: 0..1
-  function roomFactor(t, s, a) {
-    if (t.type === 'tunnel') {
-      if (Math.abs(a.dfy) < 1e-9) return 1;
-      const limit = Math.sign(a.dfy) * t.maxThrust;
-      return Math.max(0, Math.min(1, (limit - s.fy) / a.dfy));
-    }
-    // azimuth: |(fx + k dfx, fy + k dfy)| <= max  ->  solve the quadratic for k
-    const A2 = a.dfx * a.dfx + a.dfy * a.dfy;
-    if (A2 < 1e-12) return 1;
-    const B2 = 2 * (s.fx * a.dfx + s.fy * a.dfy);
-    const C2 = s.fx * s.fx + s.fy * s.fy - t.maxThrust * t.maxThrust;
-    if (C2 >= 0) return 0;
-    const k = (-B2 + Math.sqrt(B2 * B2 - 4 * A2 * C2)) / (2 * A2);
-    return Math.max(0, Math.min(1, k));
   }
 
   function sum(F) {

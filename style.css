@@ -189,3 +189,32 @@ html, body {
   background: #0d2a3a; color: #cfe9ff; border: 1px solid #3f88b0; border-radius: 4px;
 }
 #sensorPanel .sp-check { display: block; margin-top: 6px; color: #7fa9c9; }
+
+/* ---------- DP control panel (key D) ---------- */
+#dpPanel {
+  position: fixed;
+  left: 12px;
+  bottom: 70px;
+  width: 330px;
+  padding: 8px 10px;
+  background: rgba(5, 15, 25, 0.85);
+  border: 1px solid rgba(79, 227, 255, 0.5);
+  border-radius: 6px;
+  color: #cfe9ff;
+  font-size: 11px;
+}
+#dpPanel .dp-title { color: #4fe3ff; font-weight: bold; letter-spacing: 1px; margin-bottom: 4px; }
+#dpPanel .dp-row   { display: flex; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
+#dpPanel button {
+  flex: 1; padding: 4px 2px; cursor: pointer; font-family: inherit; font-size: 11px;
+  background: #0d2a3a; color: #cfe9ff; border: 1px solid #3f88b0; border-radius: 4px;
+}
+#dpPanel button:hover { background: #164661; }
+#dpPanel button.on    { background: #0f6a3a; border-color: #7dffb0; color: #fff; font-weight: bold; }
+#dpPanel .dp-modes button.on[data-mode="OFF"] { background: #5a1d1d; border-color: #ff6b6b; }
+#dpPanel .dp-sp, #dpPanel .dp-read { margin: 4px 0; line-height: 1.5; }
+#dpPanel .dp-parts { color: #7fa9c9; }
+#dpPanel .dp-off   { color: #7fa9c9; }
+#dpPanel .dp-warn  { color: #ffb74d; font-weight: bold; }
+#dpPanel .dp-test  { color: #ffe7a8; line-height: 1.4; }
+#dpPanel .dp-hint  { color: #6f8496; margin-top: 4px; }

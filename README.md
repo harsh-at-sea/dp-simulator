@@ -12,10 +12,11 @@ Built by Harsh Shukla (Diploma in Nautical Science, Anglo-Eastern Maritime Acade
 - Thrust allocation (weighted pseudo-inverse with limits and forbidden zones)
 - Wind, gusts, current and waves with presets (Calm to North Sea storm)
 - DP sensors: 2 DGPS, Fanbeam, taut wire, 3 gyros (2-out-of-3 voting), 2 wind sensors, 2 MRUs, Kalman filter
-- Coming next: DP controller, operator console and joystick, DP-2 failures and alarms
+- DP controller: PID per axis with wind feed-forward, AUTO HDG / AUTO POS, gain sets, setpoint moves, head into weather, 5-min Rough test
+- Coming next: operator console and joystick, DP-2 failures and alarms
 
 ## Keys
-`0-8` cameras · `L` labels · `C` cargo · `T` taut wire · `P` thrusters · `W` weather · `S` sensors ·
+`0-8` cameras · `L` labels · `C` cargo · `T` taut wire · `P` thrusters · `W` weather · `S` sensors · `D` DP ·
 `Arrows` demand 300 kN · `Q`/`E` turn · `R` reset
 
 ## Run it locally

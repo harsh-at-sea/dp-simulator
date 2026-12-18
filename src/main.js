@@ -13,6 +13,8 @@
 // the water the hull pushes against; waves lift, roll and pitch the hull.
 // Level 8: sensors read the truth (with noise, offsets, limits); from then on
 // the DP side (navigation: voting, references, Kalman filter) sees only readings.
+// Level 9: the DP controller turns (setpoint - estimate) into a demand X, Y, N
+// for allocation. DP OFF = keys; AUTO HDG = keys + DP heading; AUTO POS = all DP.
 //   Render   : as fast as the screen refreshes (often 60 Hz).
 //
 // The "accumulator" collects real time from each frame and pays it
@@ -45,6 +47,9 @@ import { createWeatherPanel } from './ui/weatherPanel.js';
 import { createSensors } from './dp/sensors.js';
 import { createNavigation } from './dp/navigation.js';
 import { createSensorPanel } from './ui/sensorPanel.js';
+import { createDpController } from './dp/controller.js';
+import { createDpPanel } from './ui/dpPanel.js';
+import { createSetpointMarker } from './scene/setpointMarker.js';
 import * as THREE from 'three';
 
 // ---------- Build the world ----------
@@ -65,6 +70,7 @@ const thrusters = vesselMesh.userData.thrusters;    // setThrusterVisual / getTh
 const propWash = createPropWash(scene);              // bubbles + surface wake behind running thrusters
 const trail = createTrail(scene);                    // yellow track of the last 2 minutes
 const weatherArrows = createWeatherArrows(scene);    // wind and current arrows on the water
+const setpointMarker = createSetpointMarker(scene);  // DP setpoint ring on the water
 
 const cams = createCameraRig(renderer.domElement);
 handleResize(renderer, cams.resize);
@@ -88,6 +94,9 @@ const sensors = createSensors(tautWire3D.headLever);
 const nav = createNavigation(sensors);
 const sensorPanel = createSensorPanel(document.getElementById('sensorPanel'), sensors, nav, tautWire3D);
 
+// DP controller + panel (Level 9)
+const dp = createDpController();
+
 // Thruster load bars (key P)
 const thrusterBars = createThrusterBars(document.getElementById('thrusterBars'), thrusterModel, allocator);
 
@@ -100,6 +109,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'p') thrusterBars.toggle();                  // thruster load bars on/off
   if (k === 'w') weatherPanel.toggle();                  // weather panel on/off
   if (k === 's') sensorPanel.toggle();                   // DP sensor panel on/off
+  if (k === 'd') dpPanel.toggle();                       // DP control panel on/off
 });
 const targetWorld = new THREE.Vector3();
 const anchorWorld = new THREE.Vector3();
@@ -109,7 +119,7 @@ const physics = createVesselPhysics({ hullDisplacementTonnes: vesselMesh.userDat
 const ship = physics.state;            // { north, east, headingDeg, u, v, r }
 
 // Keyboard demand: arrows, Q / E, R (reset)
-const push = createDebugPush(() => { physics.reset(); trail.clear(); });
+const push = createDebugPush(() => { physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset(); });
 
 // ---------- One physics step ----------
 const PHYSICS_DT = 1 / CONFIG.sim.physicsHz;   // 0.02 s
@@ -121,8 +131,14 @@ let stepCount = 0;
 function physicsStep(dt) {
   // 10 Hz DP cycle: estimate the ship's state from sensor readings, share the demand out
   if (stepCount % STEPS_PER_DP === 0) {
-    nav.update(PHYSICS_DT * STEPS_PER_DP, simTime);   // sensors -> voting -> references -> Kalman (no truth used)
-    allocator.allocate(push.demand());               // Level 9 replaces the keys with the DP controller
+    const dtDp = PHYSICS_DT * STEPS_PER_DP;
+    const est = nav.update(dtDp, simTime);           // sensors -> voting -> references -> Kalman (no truth used)
+    const keys = push.demand();
+    const auto = dp.update(dtDp, est, nav.wind(), allocator.result().percent);
+    // DP OFF: keys only. AUTO HDG: keys push, DP holds heading. AUTO POS: DP does everything.
+    const mode = dp.state.mode;
+    const demand = mode === 'OFF' ? keys : mode === 'HEADING' ? { X: keys.X, Y: keys.Y, N: auto.N } : auto;
+    allocator.allocate(demand);
   }
   stepCount++;
 
@@ -156,6 +172,55 @@ let lastTime = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
 
+// ---------- Click on the water to place the DP setpoint (AUTO POSITION) ----------
+const raycaster = new THREE.Raycaster();
+const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CONFIG.environment.seaLevel);
+const clickPoint = new THREE.Vector3();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;   // it was a drag (orbit), not a click
+  if (dp.state.mode !== 'POSITION') return;
+  const r = renderer.domElement.getBoundingClientRect();
+  const ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
+  raycaster.setFromCamera(ndc, cams.camera);
+  if (!raycaster.ray.intersectPlane(seaPlane, clickPoint)) return;
+  const north = -clickPoint.z, east = clickPoint.x;
+  if (Math.hypot(north - ship.north, east - ship.east) > 500) return;   // ignore clicks near the horizon
+  dp.setSetpoint(north, east);
+});
+
+// ---------- Test mode: 5 minutes of Rough weather on DP, run as fast as possible ----------
+// Uses the TRUE position only to score the result (like an examiner with a tape measure).
+function runDpTest(minutes = 5) {
+  physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset();
+  env.applyPreset('Rough');
+  const heading = dp.state.setpoint.headingDeg || 0;
+  ship.headingDeg = heading;
+  const steps = (s) => { for (let i = 0; i < s * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); };
+  steps(5);                                            // let the sensors and Kalman filter start
+  dp.setMode('POSITION', nav.estimate());
+  dp.setHeading(heading);
+  const sp = { ...dp.state.setpoint };
+  let maxPos = 0, maxHdg = 0, maxPosLate = 0, sumLoad = 0, n = 0;
+  const total = minutes * 60 * CONFIG.sim.physicsHz;
+  for (let i = 0; i < total; i++) {
+    physicsStep(PHYSICS_DT);
+    const ep = Math.hypot(ship.north - sp.north, ship.east - sp.east);
+    const eh = Math.abs(((ship.headingDeg - sp.headingDeg + 540) % 360) - 180);
+    maxPos = Math.max(maxPos, ep); maxHdg = Math.max(maxHdg, eh);
+    if (i > 60 * CONFIG.sim.physicsHz) maxPosLate = Math.max(maxPosLate, ep);
+    sumLoad += thrusterModel.list.reduce((s, t) => s + Math.abs(t.thrust) / t.maxThrust, 0) / thrusterModel.list.length; n++;
+  }
+  const text = `5-min Rough test at heading ${Math.round(sp.headingDeg)}° (${dp.gains().name} gains): `
+    + `largest position error ${maxPos.toFixed(2)} m (${maxPosLate.toFixed(2)} m after the first minute), `
+    + `largest heading error ${maxHdg.toFixed(2)}°, average thruster load ${(100 * sumLoad / n).toFixed(0)} %.`;
+  console.log(text);
+  return text + (maxPos > 5 ? ' Tip: press Head into weather two or three times, then run the test again.' : '');
+}
+
+const dpPanel = createDpPanel(document.getElementById('dpPanel'), dp, nav, allocator, runDpTest);
+
   // Real time since last frame, capped (e.g. after switching browser tabs)
   const frameTime = Math.min((now - lastTime) / 1000, CONFIG.sim.maxFrameTime);
   lastTime = now;
@@ -184,6 +249,7 @@ function frame(now) {
   propWash.update(frameTime, thrusters.getEmitters(), (x, z) => env.elevation(x, z, simTime));   // bubbles and wake follow the propellers
   trail.update(frameTime, ship, (x, z) => env.elevation(x, z, simTime));
   weatherArrows.update(ship, env);
+  setpointMarker.update(dp.state, (x, z) => env.elevation(x, z, simTime));
   buoy.position.y = env.elevation(buoy.position.x, buoy.position.z, simTime);   // buoy rides the waves
   skyParts.setShadowCentre(vesselMesh.position);   // shadows follow the ship
   cams.update(ship);
@@ -195,10 +261,60 @@ function frame(now) {
   thrusterBars.update();
   weatherPanel.update();
   sensorPanel.update(ship);                           // true vs estimated (the panel is the only place they meet)
+  dpPanel.update();
   hud.update(frameTime, steps, ship, cams.getViewName(), physics.readout(), env);
 }
 
 requestAnimationFrame(frame);
+
+// ---------- Click on the water to place the DP setpoint (AUTO POSITION) ----------
+const raycaster = new THREE.Raycaster();
+const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CONFIG.environment.seaLevel);
+const clickPoint = new THREE.Vector3();
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;   // it was a drag (orbit), not a click
+  if (dp.state.mode !== 'POSITION') return;
+  const r = renderer.domElement.getBoundingClientRect();
+  const ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
+  raycaster.setFromCamera(ndc, cams.camera);
+  if (!raycaster.ray.intersectPlane(seaPlane, clickPoint)) return;
+  const north = -clickPoint.z, east = clickPoint.x;
+  if (Math.hypot(north - ship.north, east - ship.east) > 500) return;   // ignore clicks near the horizon
+  dp.setSetpoint(north, east);
+});
+
+// ---------- Test mode: 5 minutes of Rough weather on DP, run as fast as possible ----------
+// Uses the TRUE position only to score the result (like an examiner with a tape measure).
+function runDpTest(minutes = 5) {
+  physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset();
+  env.applyPreset('Rough');
+  const heading = dp.state.setpoint.headingDeg || 0;
+  ship.headingDeg = heading;
+  const steps = (s) => { for (let i = 0; i < s * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); };
+  steps(5);                                            // let the sensors and Kalman filter start
+  dp.setMode('POSITION', nav.estimate());
+  dp.setHeading(heading);
+  const sp = { ...dp.state.setpoint };
+  let maxPos = 0, maxHdg = 0, maxPosLate = 0, sumLoad = 0, n = 0;
+  const total = minutes * 60 * CONFIG.sim.physicsHz;
+  for (let i = 0; i < total; i++) {
+    physicsStep(PHYSICS_DT);
+    const ep = Math.hypot(ship.north - sp.north, ship.east - sp.east);
+    const eh = Math.abs(((ship.headingDeg - sp.headingDeg + 540) % 360) - 180);
+    maxPos = Math.max(maxPos, ep); maxHdg = Math.max(maxHdg, eh);
+    if (i > 60 * CONFIG.sim.physicsHz) maxPosLate = Math.max(maxPosLate, ep);
+    sumLoad += thrusterModel.list.reduce((s, t) => s + Math.abs(t.thrust) / t.maxThrust, 0) / thrusterModel.list.length; n++;
+  }
+  const text = `5-min Rough test at heading ${Math.round(sp.headingDeg)}° (${dp.gains().name} gains): `
+    + `largest position error ${maxPos.toFixed(2)} m (${maxPosLate.toFixed(2)} m after the first minute), `
+    + `largest heading error ${maxHdg.toFixed(2)}°, average thruster load ${(100 * sumLoad / n).toFixed(0)} %.`;
+  console.log(text);
+  return text + (maxPos > 5 ? ' Tip: press Head into weather two or three times, then run the test again.' : '');
+}
+
+const dpPanel = createDpPanel(document.getElementById('dpPanel'), dp, nav, allocator, runDpTest);
 
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
@@ -206,4 +322,5 @@ window.sim = {
   thrusterModel, allocator,                            // e.g. sim.thrusterModel.byName.bowTunnel1.available = false
   env,                                                 // e.g. sim.env.applyPreset('Rough')
   sensors, nav,                                        // e.g. sim.sensors.setFault('gyro2', 'jump')
+  dp, runDpTest,                                       // e.g. sim.runDpTest()
 };
