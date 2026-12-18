@@ -15,7 +15,7 @@ const SLIDERS = [
 ];
 
 export function createWeatherPanel(container, env) {
-  container.innerHTML = '<div class="wp-title">WEATHER (key W)</div>';
+  container.innerHTML = '<div class="wp-title">WEATHER (key V)</div>';
 
   // Preset buttons
   const presets = document.createElement('div');

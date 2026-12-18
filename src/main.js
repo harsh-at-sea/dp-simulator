@@ -15,6 +15,8 @@
 // the DP side (navigation: voting, references, Kalman filter) sees only readings.
 // Level 9: the DP controller turns (setpoint - estimate) into a demand X, Y, N
 // for allocation. DP OFF = keys; AUTO HDG = keys + DP heading; AUTO POS = all DP.
+// Level 10: the operator console (right third of the screen, src/ui/console/)
+// picks the mode: Manual levers, Joystick, Joystick + auto heading, Auto position.
 //   Render   : as fast as the screen refreshes (often 60 Hz).
 //
 // The "accumulator" collects real time from each frame and pays it
@@ -35,7 +37,6 @@ import { createSeabed } from './scene/seabed.js';
 import { createPropWash } from './scene/propWash.js';
 import { createTrail } from './scene/trail.js';
 import { createVesselPhysics } from './sim/physics.js';
-import { createDebugPush } from './ui/debugPush.js';
 import { createHud } from './ui/hud.js';
 import { createLabels, findLabelled } from './ui/labels.js';
 import { createThrusterBars } from './ui/thrusterBars.js';
@@ -48,7 +49,7 @@ import { createSensors } from './dp/sensors.js';
 import { createNavigation } from './dp/navigation.js';
 import { createSensorPanel } from './ui/sensorPanel.js';
 import { createDpController } from './dp/controller.js';
-import { createDpPanel } from './ui/dpPanel.js';
+import { createConsole } from './ui/console/console.js';
 import { createSetpointMarker } from './scene/setpointMarker.js';
 import * as THREE from 'three';
 
@@ -75,7 +76,9 @@ const setpointMarker = createSetpointMarker(scene);  // DP setpoint ring on the 
 const cams = createCameraRig(renderer.domElement);
 handleResize(renderer, cams.resize);
 
-const hud = createHud(document.getElementById('hud'));
+const hudBox = document.getElementById('hud');
+const hud = createHud(hudBox);
+hudBox.hidden = !CONFIG.hudVisible;                  // old debug HUD, key H
 
 // Labels (key L): every named DP part + thruster position, and the Fanbeam target
 const labels = createLabels(document.getElementById('labels'), [...findLabelled(vesselMesh), fanbeamTarget]);
@@ -84,7 +87,7 @@ const labels = createLabels(document.getElementById('labels'), [...findLabelled(
 const thrusterModel = createThrusterModel();
 const allocator = createAllocator(thrusterModel);
 
-// Weather (Level 7): wind, gusts, current, waves + panel (key W)
+// Weather (Level 7): wind, gusts, current, waves + panel (key V)
 const env = createEnvironment();
 const weatherPanel = createWeatherPanel(document.getElementById('weatherPanel'), env);
 
@@ -100,16 +103,18 @@ const dp = createDpController();
 // Thruster load bars (key P)
 const thrusterBars = createThrusterBars(document.getElementById('thrusterBars'), thrusterModel, allocator);
 
-// ---------- Keys for Levels 3-7 (camera keys 0-8 are in cameras.js) ----------
+// ---------- Keys (camera keys 0-8 are in cameras.js; W A S D Q E + arrows are the joystick) ----------
 window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;              // typing in a box or moving a slider
   const k = e.key.toLowerCase();
   if (k === 'l') labels.toggle();                        // labels on/off
   if (k === 'c') vesselMesh.userData.toggleCargo();      // deck cargo on/off
   if (k === 't') vesselMesh.userData.toggleTautWire();   // lower / raise the taut wire weight
-  if (k === 'p') thrusterBars.toggle();                  // thruster load bars on/off
-  if (k === 'w') weatherPanel.toggle();                  // weather panel on/off
-  if (k === 's') sensorPanel.toggle();                   // DP sensor panel on/off
-  if (k === 'd') dpPanel.toggle();                       // DP control panel on/off
+  if (k === 'p') thrusterBars.toggle();                  // old thruster load bars on/off
+  if (k === 'v') weatherPanel.toggle();                  // weather panel on/off
+  if (k === 'k') sensorPanel.toggle();                   // sensor debug panel (true vs estimate) on/off
+  if (k === 'h') hudBox.hidden = !hudBox.hidden;         // old debug HUD on/off
+  if (k === 'r') resetAll();                             // put the ship back at the start
 });
 const targetWorld = new THREE.Vector3();
 const anchorWorld = new THREE.Vector3();
@@ -118,8 +123,8 @@ const anchorWorld = new THREE.Vector3();
 const physics = createVesselPhysics({ hullDisplacementTonnes: vesselMesh.userData.hull.displacementTonnes });
 const ship = physics.state;            // { north, east, headingDeg, u, v, r }
 
-// Keyboard demand: arrows, Q / E, R (reset)
-const push = createDebugPush(() => { physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset(); });
+function resetAll() { physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset(); if (opConsole) opConsole.clearFootprint(); }
+let opConsole = null;                  // made below, once runDpTest exists
 
 // ---------- One physics step ----------
 const PHYSICS_DT = 1 / CONFIG.sim.physicsHz;   // 0.02 s
@@ -133,12 +138,18 @@ function physicsStep(dt) {
   if (stepCount % STEPS_PER_DP === 0) {
     const dtDp = PHYSICS_DT * STEPS_PER_DP;
     const est = nav.update(dtDp, simTime);           // sensors -> voting -> references -> Kalman (no truth used)
-    const keys = push.demand();
     const auto = dp.update(dtDp, est, nav.wind(), allocator.result().percent);
-    // DP OFF: keys only. AUTO HDG: keys push, DP holds heading. AUTO POS: DP does everything.
-    const mode = dp.state.mode;
-    const demand = mode === 'OFF' ? keys : mode === 'HEADING' ? { X: keys.X, Y: keys.Y, N: auto.N } : auto;
-    allocator.allocate(demand);
+    const opMode = opConsole ? opConsole.mode() : 'JOYSTICK';
+    if (opMode === 'MANUAL') {
+      // MANUAL LEVERS: each lever drives its own thruster; no allocation
+      for (const c of opConsole.leverCommands()) { c.t.cmdThrust = c.thrust; c.t.cmdAngle = c.angle; }
+    } else {
+      // JOYSTICK: stick only. JOYSTICK AUTO HDG: stick ahead/sideways, DP turns. AUTO POSITION: DP does everything.
+      const stick = opConsole ? opConsole.joystick.demand() : { X: 0, Y: 0, N: 0 };
+      const mode = dp.state.mode;
+      const demand = mode === 'OFF' ? stick : mode === 'HEADING' ? { X: stick.X, Y: stick.Y, N: auto.N } : auto;
+      allocator.allocate(demand);
+    }
   }
   stepCount++;
 
@@ -212,8 +223,8 @@ function frame(now) {
   thrusterBars.update();
   weatherPanel.update();
   sensorPanel.update(ship);                           // true vs estimated (the panel is the only place they meet)
-  dpPanel.update();
-  hud.update(frameTime, steps, ship, cams.getViewName(), physics.readout(), env);
+  opConsole.update(frameTime, simTime);
+  if (!hudBox.hidden) hud.update(frameTime, steps, ship, cams.getViewName(), physics.readout(), env);
 }
 
 requestAnimationFrame(frame);
@@ -239,8 +250,9 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 // ---------- Test mode: 5 minutes of Rough weather on DP, run as fast as possible ----------
 // Uses the TRUE position only to score the result (like an examiner with a tape measure).
 function runDpTest(minutes = 5) {
-  physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset();
+  resetAll();
   env.applyPreset('Rough');
+  weatherPanel.refresh();
   const heading = dp.state.setpoint.headingDeg || 0;
   ship.headingDeg = heading;
   const steps = (s) => { for (let i = 0; i < s * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); };
@@ -265,7 +277,14 @@ function runDpTest(minutes = 5) {
   return text + (maxPos > 5 ? ' Tip: press Head into weather two or three times, then run the test again.' : '');
 }
 
-const dpPanel = createDpPanel(document.getElementById('dpPanel'), dp, nav, allocator, runDpTest);
+// ---------- Operator console (Level 10): right third of the screen ----------
+opConsole = createConsole(document.getElementById('console'), {
+  dp, nav, sensors, env, model: thrusterModel, tautWire: tautWire3D, runTest: () => {
+    const text = runDpTest();
+    opConsole.setMode('AUTO');                         // the test leaves the ship on DP
+    return text;
+  },
+});
 
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
@@ -274,4 +293,5 @@ window.sim = {
   env,                                                 // e.g. sim.env.applyPreset('Rough')
   sensors, nav,                                        // e.g. sim.sensors.setFault('gyro2', 'jump')
   dp, runDpTest,                                       // e.g. sim.runDpTest()
+  console: opConsole,                                  // e.g. sim.console.setMode('AUTO')
 };

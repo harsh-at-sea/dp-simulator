@@ -45,7 +45,7 @@ export function createReferences(sensors) {
   const refs = Object.fromEntries(names.map((n) => [n, {
     name: n, label: sensors.byName[n].label,
     lastTime: -1, pos: null, fresh: false,
-    status: 'NO DATA', accepted: false, weight: 0,
+    status: 'NO DATA', accepted: false, weight: 0, enabled: true,   // enabled: operator can switch a reference off
     variance: NOMINAL[n] ** 2, frozenKey: '', frozenSince: 0, jumpUntil: -1,
   }]));
   let tautAnchorEst = null;      // where the DP thinks the taut wire weight landed
@@ -85,6 +85,7 @@ export function createReferences(sensors) {
       r.accepted = false;
       r.fresh = false;
       if (n === 'tautwire' && !s.reading) tautAnchorEst = null;            // weight lifted: forget the landing point
+      if (!r.enabled) { r.status = 'DISABLED'; r.pos = null; r.lastTime = -1; continue; }   // switched off by the DPO
       if (!s.reading || heading === null) { r.status = n === 'tautwire' ? 'STOWED' : 'NO DATA'; r.pos = null; continue; }
 
       // Frozen: identical reading for too long
@@ -141,5 +142,7 @@ export function createReferences(sensors) {
     return accepted.map((r) => ({ name: r.name, north: r.pos.north, east: r.pos.east, variance: r.variance, fresh: r.fresh }));
   }
 
-  return { update, refs, list: () => names.map((n) => refs[n]) };
+  function setEnabled(name, on) { if (refs[name]) refs[name].enabled = on; }
+
+  return { update, refs, setEnabled, list: () => names.map((n) => refs[n]) };
 }

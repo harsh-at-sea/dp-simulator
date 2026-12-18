@@ -18,8 +18,11 @@
   </script>
 </head>
 <body>
-  <!-- The 3D canvas is added inside this div by src/scene/renderer.js -->
+  <!-- The 3D canvas is added inside this div by src/scene/renderer.js (left two-thirds) -->
   <div id="viewport"></div>
+
+  <!-- DP operator console (right third), filled by src/ui/console/console.js -->
+  <div id="console"></div>
 
   <!-- Labels with leader lines (key L), filled by src/ui/labels.js -->
   <div id="labels"></div>
@@ -27,16 +30,13 @@
   <!-- Thruster load bars (key P), filled by src/ui/thrusterBars.js -->
   <div id="thrusterBars"></div>
 
-  <!-- Weather sliders and presets (key W), filled by src/ui/weatherPanel.js -->
+  <!-- Weather sliders and presets (key V), filled by src/ui/weatherPanel.js -->
   <div id="weatherPanel"></div>
 
-  <!-- DP sensor debug panel (key S), filled by src/ui/sensorPanel.js -->
+  <!-- Sensor debug panel: true vs estimated (key K), filled by src/ui/sensorPanel.js -->
   <div id="sensorPanel"></div>
 
-  <!-- DP control panel (key D), filled by src/ui/dpPanel.js -->
-  <div id="dpPanel"></div>
-
-  <!-- Small heads-up display, filled by src/ui/hud.js -->
+  <!-- Old debug heads-up display (key H, hidden at start), filled by src/ui/hud.js -->
   <div id="hud"></div>
 
   <!-- Key help bar -->
@@ -44,8 +44,8 @@
     <b>0</b> Orbit &nbsp; <b>1</b> Bridge &nbsp; <b>2</b> Top-down &nbsp;
     <b>3</b> Stern quarter &nbsp; <b>4</b> Platform &nbsp; <b>5</b> Underwater &nbsp; <b>6</b> Aft DP &nbsp;
     <b>7</b> Stern thrusters &nbsp; <b>8</b> Bow thrusters
-    &nbsp;|&nbsp; <b>L</b> Labels &nbsp; <b>C</b> Cargo &nbsp; <b>T</b> Taut wire &nbsp; <b>P</b> Thrusters &nbsp; <b>W</b> Weather &nbsp; <b>S</b> Sensors &nbsp; <b>D</b> DP
-    &nbsp;|&nbsp; <b>Arrows</b> demand 300 kN &nbsp; <b>Q</b>/<b>E</b> turn &nbsp; <b>R</b> reset
+    <br><b>W A S D</b> / arrows joystick &nbsp; <b>Q</b>/<b>E</b> twist
+    &nbsp;|&nbsp; <b>V</b> Weather &nbsp; <b>L</b> Labels &nbsp; <b>C</b> Cargo &nbsp; <b>T</b> Taut wire &nbsp; <b>K</b> Sensor debug &nbsp; <b>P</b> Thrust bars &nbsp; <b>H</b> HUD &nbsp; <b>R</b> reset
   </div>
 
   <!-- Shown only if something fails while loading -->

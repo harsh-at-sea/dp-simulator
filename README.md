@@ -13,11 +13,13 @@ Built by Harsh Shukla (Diploma in Nautical Science, Anglo-Eastern Maritime Acade
 - Wind, gusts, current and waves with presets (Calm to North Sea storm)
 - DP sensors: 2 DGPS, Fanbeam, taut wire, 3 gyros (2-out-of-3 voting), 2 wind sensors, 2 MRUs, Kalman filter
 - DP controller: PID per axis with wind feed-forward, AUTO HDG / AUTO POS, gain sets, setpoint moves, head into weather, 5-min Rough test
-- Coming next: operator console and joystick, DP-2 failures and alarms
+- Operator console (right third of the screen): Position plot, Thrusters, Environment and Sensors pages;
+  modes Manual levers / Joystick / Joystick auto heading / Auto position; on-screen joystick, keyboard and USB gamepad
+- Coming next: DP-2 failures, alarms and consequence analysis
 
 ## Keys
-`0-8` cameras · `L` labels · `C` cargo · `T` taut wire · `P` thrusters · `W` weather · `S` sensors · `D` DP ·
-`Arrows` demand 300 kN · `Q`/`E` turn · `R` reset
+`0-8` cameras · `W A S D` / arrows joystick · `Q`/`E` twist · `V` weather · `L` labels · `C` cargo · `T` taut wire ·
+`K` sensor debug · `P` thrust bars · `H` old HUD · `R` reset
 
 ## Run it locally
 Open the folder in VS Code and start **Live Server** on `index.html` (it must be served over http, not opened as a file).

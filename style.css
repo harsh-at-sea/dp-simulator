@@ -7,9 +7,13 @@ html, body {
   font-family: Consolas, "Courier New", monospace;
 }
 
+/* Level 10: the 3D view is the left two-thirds, the console the right third.
+   --console-w is the console width; every overlay on the 3D view stays left of it. */
+:root { --console-w: 33.333vw; }
 #viewport {
   position: fixed;
-  inset: 0;
+  top: 0; bottom: 0; left: 0;
+  right: var(--console-w);
 }
 
 /* ---------- HUD (top-left) ---------- */
@@ -39,7 +43,7 @@ html, body {
 #help {
   position: fixed;
   bottom: 12px;
-  left: 50%;
+  left: calc((100vw - var(--console-w)) / 2);
   transform: translateX(-50%);
   padding: 6px 14px;
   background: rgba(5, 15, 25, 0.65);
@@ -47,7 +51,7 @@ html, body {
   color: #cfe9ff;
   font-size: 12px;
   width: max-content;
-  max-width: 96vw;
+  max-width: calc(100vw - var(--console-w) - 24px);
   text-align: center;
   line-height: 1.6;
   pointer-events: none;
@@ -73,7 +77,9 @@ html, body {
 /* ---------- Labels with leader lines (key L) ---------- */
 #labels {
   position: fixed;
-  inset: 0;
+  top: 0; bottom: 0; left: 0;
+  right: var(--console-w);
+  overflow: hidden;
   pointer-events: none;
   font-family: Consolas, "Courier New", monospace;
 }
@@ -102,7 +108,7 @@ html, body {
 #thrusterBars {
   position: fixed;
   top: 12px;
-  right: 12px;
+  right: calc(var(--console-w) + 12px);
   width: 250px;
   padding: 10px 12px;
   background: rgba(5, 15, 25, 0.8);
@@ -130,7 +136,7 @@ html, body {
 /* ---------- Weather panel (key W) ---------- */
 #weatherPanel {
   position: fixed;
-  right: 12px;
+  right: calc(var(--console-w) + 12px);
   bottom: 70px;
   width: 250px;
   padding: 10px 12px;
@@ -156,7 +162,7 @@ html, body {
 #sensorPanel {
   position: fixed;
   top: 12px;
-  left: 290px;
+  left: 12px;
   width: 430px;
   max-height: calc(100vh - 100px);
   overflow-y: auto;
@@ -190,31 +196,130 @@ html, body {
 }
 #sensorPanel .sp-check { display: block; margin-top: 6px; color: #7fa9c9; }
 
-/* ---------- DP control panel (key D) ---------- */
-#dpPanel {
+
+/* =============================================================
+   DP OPERATOR CONSOLE (Level 10) — own dark design, no maker's look.
+   Colours: background #071017, panels #0b1922, lines #1d3a4c,
+   text #cfe9ff, labels #7fa9c9, active cyan #4fe3ff,
+   OK green #7dffb0, warning yellow #ffd34d, alarm red #ff5252.
+   Bus A blue #4fc3f7, bus B amber #ffb74d.
+   ============================================================= */
+#console {
   position: fixed;
-  left: 12px;
-  bottom: 70px;
-  width: 330px;
-  padding: 8px 10px;
-  background: rgba(5, 15, 25, 0.85);
-  border: 1px solid rgba(79, 227, 255, 0.5);
-  border-radius: 6px;
+  top: 0; right: 0; bottom: 0;
+  width: var(--console-w);
+  min-width: 360px;
+  display: flex; flex-direction: column;
+  background: #071017;
+  border-left: 2px solid #1d3a4c;
   color: #cfe9ff;
-  font-size: 11px;
+  font-size: 12px;
+  user-select: none;
 }
-#dpPanel .dp-title { color: #4fe3ff; font-weight: bold; letter-spacing: 1px; margin-bottom: 4px; }
-#dpPanel .dp-row   { display: flex; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
-#dpPanel button {
-  flex: 1; padding: 4px 2px; cursor: pointer; font-family: inherit; font-size: 11px;
-  background: #0d2a3a; color: #cfe9ff; border: 1px solid #3f88b0; border-radius: 4px;
+#console button {
+  font-family: inherit; font-size: 11px; cursor: pointer;
+  padding: 4px 8px;
+  background: #0d2230; color: #cfe9ff;
+  border: 1px solid #2e5468; border-radius: 3px;
 }
-#dpPanel button:hover { background: #164661; }
-#dpPanel button.on    { background: #0f6a3a; border-color: #7dffb0; color: #fff; font-weight: bold; }
-#dpPanel .dp-modes button.on[data-mode="OFF"] { background: #5a1d1d; border-color: #ff6b6b; }
-#dpPanel .dp-sp, #dpPanel .dp-read { margin: 4px 0; line-height: 1.5; }
-#dpPanel .dp-parts { color: #7fa9c9; }
-#dpPanel .dp-off   { color: #7fa9c9; }
-#dpPanel .dp-warn  { color: #ffb74d; font-weight: bold; }
-#dpPanel .dp-test  { color: #ffe7a8; line-height: 1.4; }
-#dpPanel .dp-hint  { color: #6f8496; margin-top: 4px; }
+#console button:hover  { background: #15344a; }
+#console button.on     { background: #0e4a5c; border-color: #4fe3ff; color: #fff; font-weight: bold; }
+#console .ok    { color: #7dffb0; }
+#console .warn  { color: #ffd34d; }
+#console .alarm { color: #ff5252; font-weight: bold; }
+#console .dim   { color: #5d778a; }
+
+/* Top: name, clock and the four big mode buttons */
+.cs-top   { padding: 6px 8px; background: #0b1922; border-bottom: 1px solid #1d3a4c; }
+.cs-brand { color: #4fe3ff; font-weight: bold; letter-spacing: 2px; margin-bottom: 5px; display: flex; }
+.cs-clock { margin-left: auto; color: #7fa9c9; letter-spacing: 0; font-weight: normal; }
+.cs-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+#console .cs-modes button { padding: 8px 2px; font-size: 11px; line-height: 1.25; font-weight: bold; }
+#console .cs-modes button.on { background: #0f5a33; border-color: #7dffb0; }
+
+/* Tabs */
+.cs-tabs { display: flex; border-bottom: 1px solid #1d3a4c; background: #0b1922; }
+#console .cs-tabs button { flex: 1; border: none; border-radius: 0; background: transparent; padding: 7px 2px; color: #7fa9c9; border-bottom: 2px solid transparent; }
+#console .cs-tabs button.on { color: #4fe3ff; border-bottom-color: #4fe3ff; background: #0d2230; }
+
+/* Pages scroll; joystick and alarm bar stay fixed at the bottom */
+.cs-pages { flex: 1; overflow-y: auto; padding: 8px; }
+.cs-page canvas { display: block; margin: 0 auto; border: 1px solid #1d3a4c; }
+
+/* Shared bits used by the pages */
+.pp-head { color: #4fe3ff; font-weight: bold; letter-spacing: 1px; margin: 8px 0 3px; font-size: 11px; }
+.pp-row  { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
+.pp-tools { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin: 5px 0; color: #7fa9c9; }
+#console .pp-tools button { padding: 1px 6px; }
+.pp-tools b { color: #fff; }
+.pp-warn  { color: #ffd34d !important; }
+.pp-alarm { color: #ff8a80 !important; }
+.pp-read  { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.pp-read td { padding: 2px 4px; border-bottom: 1px solid #12283a; }
+.pp-read td:nth-child(odd) { color: #7fa9c9; }
+.pp-read td:nth-child(even) { color: #fff; }
+.pp-msg   { color: #ffe7a8; line-height: 1.4; margin-top: 4px; min-height: 1em; }
+.pp-hint  { color: #5d778a; margin-top: 4px; }
+
+/* Thrusters page */
+.tp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tp-cell { background: #0b1922; border: 1px solid #1d3a4c; border-radius: 4px; padding: 4px; text-align: center; }
+.tp-cell canvas { border: none !important; }
+.tp-cell.failed { border-color: #ff5252; opacity: 0.6; }
+.tp-name { font-weight: bold; font-size: 11px; }
+.tp-name span { color: #7fa9c9; font-weight: normal; }
+.tp-val  { font-size: 11px; }
+.tp-val span { color: #7fa9c9; }
+.tp-power { margin-top: 8px; color: #7fa9c9; }
+.tp-power span { color: #5d778a; }
+.tp-pbar { height: 8px; background: #12283a; border-radius: 2px; margin-top: 3px; }
+.tp-pbar div { height: 100%; background: linear-gradient(90deg, #4fc3f7, #ffb74d); border-radius: 2px; }
+.tp-lever { padding: 4px 0; border-top: 1px solid #12283a; }
+.tp-lname { color: #ffe7a8; font-weight: bold; display: block; }
+.tp-lever label { display: block; color: #7fa9c9; }
+.tp-lever label b { color: #fff; display: inline-block; min-width: 44px; }
+.tp-lever input[type=range] { width: 100%; }
+
+/* Environment page */
+.ep-legend { display: flex; justify-content: center; gap: 10px; font-size: 10px; margin: 4px 0; }
+.ep-w { color: #e6f5ff; } .ep-c { color: #5cf2a0; } .ep-s { color: #7fa9c9; }
+.ep-table, .sp2-table { width: 100%; border-collapse: collapse; }
+.ep-table th { text-align: left; color: #4fe3ff; padding: 6px 4px 2px; font-size: 11px; letter-spacing: 1px; }
+.ep-table td { padding: 2px 4px; border-bottom: 1px solid #12283a; }
+.ep-table td:first-child { color: #7fa9c9; width: 38%; }
+.ep-note { color: #5d778a; margin-top: 6px; line-height: 1.4; }
+
+/* Sensors page */
+.sp2-table th { color: #7fa9c9; font-weight: normal; text-align: left; padding: 2px 4px; }
+.sp2-table td { padding: 2px 4px; border-bottom: 1px solid #12283a; }
+.sp2-name { color: #ffe7a8; }
+#console .sp2-btn { padding: 1px 6px; font-size: 10px; }
+#console .sp2-btn.on { background: #5a1d1d; border-color: #ff6b6b; }
+.sp2-est { margin: 4px 0; color: #7fa9c9; }
+.sp2-vote td { color: #cfe9ff; font-weight: bold; }
+.sp2-others td:first-child { color: #7fa9c9; }
+.sp2-check { display: block; margin-top: 6px; color: #7fa9c9; }
+
+/* Joystick strip */
+.cs-joystick { display: flex; gap: 12px; align-items: center; padding: 8px; border-top: 1px solid #1d3a4c; background: #0b1922; }
+.js-pad { position: relative; width: 96px; height: 96px; border-radius: 50%; background: #050c12; border: 1px solid #2e5468; touch-action: none; cursor: grab; flex: none; }
+.js-cross { position: absolute; inset: 0; background:
+  linear-gradient(#1d3a4c, #1d3a4c) center / 1px 100% no-repeat,
+  linear-gradient(#1d3a4c, #1d3a4c) center / 100% 1px no-repeat; border-radius: 50%; }
+.js-knob { position: absolute; width: 30px; height: 30px; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #6fe9ff, #0e6a85); border: 1px solid #4fe3ff; pointer-events: none; }
+.js-side  { flex: 1; min-width: 0; }
+.js-twist { position: relative; width: 52px; height: 52px; border-radius: 50%; background: #050c12; border: 1px solid #2e5468; touch-action: none; cursor: ew-resize; }
+.js-twist-mark { position: absolute; left: 50%; top: 4px; width: 3px; height: 20px; margin-left: -1.5px; background: #4fe3ff; transform-origin: 50% 22px; }
+.js-label { color: #7fa9c9; font-size: 10px; margin-top: 2px; }
+.js-read  { color: #fff; font-size: 11px; margin-top: 4px; }
+.js-pad-state { color: #5d778a; font-size: 10px; }
+
+/* Alarm bar */
+.cs-alarms { min-height: 26px; padding: 5px 8px; background: #050c12; border-top: 2px solid #1d3a4c; overflow: hidden; white-space: nowrap; }
+.ab-none { color: #5d778a; }
+.ab-item { margin-right: 12px; }
+.ab-item.warning { color: #ffd34d; }
+.ab-item.alarm   { color: #fff; background: #a51d1d; padding: 1px 6px; border-radius: 2px; }
+.ab-item.acked   { opacity: 0.6; }
+#console .cs-joystick.off, #console .js-twist.off { opacity: 0.35; }   /* not in charge in this mode */

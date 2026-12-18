@@ -42,7 +42,7 @@ export function createLabels(container, objects) {
 
   function update(camera) {
     if (!visible) return;
-    const W = window.innerWidth, H = window.innerHeight;
+    const W = container.clientWidth, H = container.clientHeight;   // the 3D area (not the console)
     svg.setAttribute('width', W);
     svg.setAttribute('height', H);
 

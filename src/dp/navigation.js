@@ -24,8 +24,10 @@ export function createNavigation(sensors) {
     estimate: () => nav.estimator.out,      // { north, east, headingDeg, u, v, rDegS, sigmaPos, valid, mode, ... }
     wind: () => nav.voting.out.wind,        // relative wind { speedKn, fromDeg (off the bow), status }
     reset() {
+      const was = nav.references ? nav.references.list().map((r) => [r.name, r.enabled]) : [];
       nav.voting = createVoting(sensors);
       nav.references = createReferences(sensors);
+      for (const [name, on] of was) nav.references.setEnabled(name, on);   // keep the DPO's on/off choices
       nav.estimator = createEstimator();
     },
   };

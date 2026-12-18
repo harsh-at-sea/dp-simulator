@@ -145,7 +145,27 @@ export const CONFIG = {
     stepDeg: 10,               // deg, size of the heading buttons
     weatherFilterSeconds: 60,  // s, "head into weather" uses the average DP force over about a minute
   },
-  dpPanelVisible: true,        // DP control panel (key D) shown when the page opens
+
+  // ---------- DP operator console (Level 10) ----------
+  console: {
+    widthPercent: 33.3,        // % of the screen width used by the console (right side)
+    warningRadius: 3,          // m, yellow circle on the position plot (adjustable on the page)
+    alarmRadius: 5,            // m, red circle
+    plotRanges: [10, 25, 50, 100, 250],   // m, radius of the outer ring for each zoom step
+    startRange: 50,            // m
+    footprintMinutes: 10,      // trail of estimated positions on the plot
+    footprintEvery: 1,         // s, one dot per second
+  },
+  joystick: {
+    maxSurge: 600,             // kN at full stick ahead / astern
+    maxSway: 450,              // kN at full stick to port / starboard
+    maxYaw: 12000,             // kN·m at full twist
+    deadzone: 0.08,            // stick movement below this counts as zero (gamepads drift a little)
+    keyRate: 1.5,              // per second: how fast W A S D Q E move the stick to full (and back)
+  },
+  // Rough electrical power per thruster at 100 % thrust (GUESSES, for the total power % only)
+  thrusterPowerKw: { bowTunnel1: 900, bowTunnel2: 900, sternAzimuthPort: 2200, sternAzimuthStbd: 2200 },
+  hudVisible: false,           // old debug HUD (key H)
 
   // ---------- Sensor models and reference checks (Level 8) ----------
   // All noise values are 1-sigma (about 2/3 of readings fall inside). GUESSES based on typical equipment.
@@ -312,7 +332,7 @@ export const CONFIG = {
     foamLengthAt100: 45,      // m, surface wake patch length behind a stern azimuth at 100 %
     foamWidthAt100: 12,       // m
   },
-  thrusterBarsVisible: true,  // thruster load bars (key P) shown when the page opens
+  thrusterBarsVisible: false, // old thruster load bars (key P); the console Thrusters page replaces them
   sensorPanelVisible: false,  // DP sensor debug panel (key S) shown when the page opens
 
   // ---------- Sea area ----------
