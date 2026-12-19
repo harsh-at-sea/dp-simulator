@@ -39,7 +39,7 @@ About my photos:
 =====================================================================
 Step 1: Read this whole message and reply with a PART LIST and a plan (which file each part goes in, roughly how many triangles each). Wait for my OK.
 Step 2: Build ONE part per reply. I will upload its photos first. Give me the COMPLETE file for that part, never fragments or "... rest of code".
-Step 3: I test it in my viewer (tools/model-viewer.html) and send you screenshots and corrections. We repeat until it matches the photos. Then we move to the next part.
+Step 3: I test it in my viewer (tools/ship-viewer.html: it shows the part on a deck next to a 1.8 m person, with BOW and STARBOARD arrows, and checks the group name, triangle budget and moving parts) and send you screenshots and corrections. We repeat until it matches the photos. Then we move to the next part.
 
 =====================================================================
 4. FILE STRUCTURE
