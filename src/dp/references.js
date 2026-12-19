@@ -18,8 +18,13 @@
 //                   of all of them (the odd one out is rejected)
 //      DISAGREES    with 2 or fewer: more than 6 m from the Kalman estimate
 // 3. WEIGHT: each accepted reference gets weight = 1 / its variance (how much
-//    it jitters around the estimate). A steady laser gets more say than a
-//    jumpy DGPS. Weights are shown as % of the total.
+//    it jitters around the OTHER accepted references). A steady laser gets more
+//    say than a jumpy DGPS. Weights are shown as % of the total.
+//    (Fixed 19 Dec 2026: the jitter used to be measured against the Kalman
+//    estimate. After a drive-off the estimate lagged far behind, every reference
+//    then looked "jumpy", got almost no weight, and the estimate never caught
+//    up — the DP chased a wrong position. Comparing references with each other
+//    cannot be fooled by a wrong estimate.)
 // =============================================================
 
 import { CONFIG } from '../config.js';
@@ -127,14 +132,19 @@ export function createReferences(sensors) {
       for (const r of candidates) r.status = 'OK';
     }
 
-    // Weights from each reference's own jitter around the estimate
+    // Weights from each reference's jitter around the average of the OTHER accepted references
     const accepted = candidates.filter((r) => r.status === 'OK');
     for (const r of accepted) {
       r.accepted = true;
-      if (estimate && estimate.valid) {
-        const e2 = (r.pos.north - estimate.north) ** 2 + (r.pos.east - estimate.east) ** 2;
-        r.variance = 0.98 * r.variance + 0.02 * Math.max(NOMINAL[r.name] ** 2, e2 / 2);   // slow running average
+      const others = accepted.filter((o) => o !== r);
+      let target = NOMINAL[r.name] ** 2;                 // alone: drift back to its normal accuracy
+      if (others.length) {
+        const oN = others.reduce((s, o) => s + o.pos.north, 0) / others.length;
+        const oE = others.reduce((s, o) => s + o.pos.east, 0) / others.length;
+        const e2 = (r.pos.north - oN) ** 2 + (r.pos.east - oE) ** 2;
+        target = Math.max(target, e2 / 2);
       }
+      r.variance = 0.98 * r.variance + 0.02 * target;   // slow running average
     }
     const total = accepted.reduce((s, r) => s + 1 / r.variance, 0);
     for (const r of Object.values(refs)) r.weight = r.accepted ? (1 / r.variance) / total : 0;
