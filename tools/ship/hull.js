@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createShipMaterials } from './materials.js';
 import { addHullFittings } from './hullFittings.js';
+import { applyHullPaint } from './hullPaint.js';
 
 // Half-width of the gap in the stern bulwark over the stern roller (roller 6 m + bearing blocks), m
 const STERN_ROLLER_GAP_HALF = 3.6;
@@ -118,6 +119,12 @@ function buildLoftedShell(stationZs, profiles, aboveMat, bootMat, belowMat) {
       pos.needsUpdate = true;
       g.computeVertexNormals();
     }
+    // Claude fix: texture coordinates from the real position (the shell had none, so the paint
+    // texture showed as one flat colour). hullPaint.js repeats its plate texture 12 x 2, so
+    // u = z / 288, v = y / 32 gives one plate pattern every 24 m along and 16 m up (seams 6 m x 2 m).
+    const P = g.attributes.position, uv = new Float32Array(P.count * 2);
+    for (let i = 0; i < P.count; i++) { uv[2 * i] = P.getZ(i) / 288; uv[2 * i + 1] = P.getY(i) / 32; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     return g;
   };
 
@@ -599,6 +606,8 @@ export function createHull() {
 
   // Reply 2: fenders, anchors, stern roller, stays, freeing ports, bollards
   addHullFittings(hull, mats);
+  // Reply 3: paint, deck textures, red deck grid, name / draught / Plimsoll / rescue zone decals
+  applyHullPaint(hull, mats);
 
   return hull;
 }

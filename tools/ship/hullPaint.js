@@ -1,0 +1,560 @@
+import * as THREE from 'three';
+import { HULL_DIMS, getHalfBreadthAt } from './hullShape.js';
+
+function seededRand(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return [c, c.getContext('2d')];
+}
+
+function toTexture(canvas, { repeatX = 1, repeatY = 1, wrap = THREE.ClampToEdgeWrapping } = {}) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = wrap;
+  tex.wrapT = wrap;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Subtle plate seams + light speckle texture for shell bands (leaves room for weathering).
+ */
+function createShellSpeckleTexture(baseHex, seamHex, seed = 42) {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = seededRand(seed);
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Faint plate seams
+  ctx.strokeStyle = seamHex;
+  ctx.globalAlpha = 0.22;
+  ctx.lineWidth = 1.5;
+  for (let y = 0; y <= 512; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  for (let x = 0; x <= 512; x += 128) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 512);
+    ctx.stroke();
+  }
+
+  // Light speckle
+  ctx.globalAlpha = 0.14;
+  for (let i = 0; i < 1600; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const r = 0.6 + rand() * 1.4;
+    ctx.fillStyle = rand() > 0.5 ? '#ffffff' : '#140c0a';
+    ctx.fillRect(x, y, r, r);
+  }
+  ctx.globalAlpha = 1;
+
+  return toTexture(canvas, { repeatX: 12, repeatY: 2, wrap: THREE.RepeatWrapping });
+}
+
+/**
+ * Wooden deck planks running fore-and-aft (tiled every ~2 m).
+ */
+export function createCargoDeckTexture() {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = seededRand(108);
+
+  ctx.fillStyle = '#6c4931';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankCount = 16;
+  const plankW = 512 / plankCount;
+  for (let i = 0; i < plankCount; i++) {
+    const x = i * plankW;
+    const shade = (rand() - 0.5) * 24;
+    ctx.fillStyle = `rgb(${108 + shade}, ${73 + shade * 0.7}, ${49 + shade * 0.5})`;
+    ctx.fillRect(x, 0, plankW - 1, 512);
+
+    ctx.fillStyle = '#2d1e14';
+    ctx.fillRect(x + plankW - 1, 0, 1, 512);
+  }
+
+  // Butt joints
+  ctx.strokeStyle = 'rgba(32, 20, 12, 0.45)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < plankCount; i++) {
+    const x = i * plankW;
+    const yJoint = ((i * 137 + 64) % 440) + 36;
+    ctx.beginPath();
+    ctx.moveTo(x, yJoint);
+    ctx.lineTo(x + plankW, yJoint);
+    ctx.stroke();
+  }
+
+  // Subtle speckle
+  ctx.fillStyle = 'rgba(20, 14, 10, 0.12)';
+  for (let i = 0; i < 900; i++) {
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+
+  const repeatZ = (HULL_DIMS.sternZ - HULL_DIMS.forecastleStepZ) / 2.0; // 2 m tile
+  return toTexture(canvas, { repeatX: 4, repeatY: repeatZ, wrap: THREE.RepeatWrapping });
+}
+
+/**
+ * Grey non-slip steel texture for the forecastle deck.
+ */
+export function createForecastleDeckTexture() {
+  const [canvas, ctx] = makeCanvas(512, 512);
+  const rand = seededRand(303);
+
+  ctx.fillStyle = '#6c737c';
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.fillStyle = 'rgba(235, 240, 245, 0.18)';
+  for (let y = 8; y < 512; y += 16) {
+    for (let x = 8; x < 512; x += 16) {
+      ctx.fillRect(x, y, 4, 2);
+      ctx.fillRect(x + 6, y + 6, 2, 4);
+    }
+  }
+
+  ctx.fillStyle = 'rgba(18, 22, 28, 0.12)';
+  for (let i = 0; i < 800; i++) {
+    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  }
+
+  return toTexture(canvas, { repeatX: 6, repeatY: 10, wrap: THREE.RepeatWrapping });
+}
+
+function createTextDecalTexture(lines, { bg = null, fg = '#ffffff', border = null, font = 'bold 92px sans-serif', w = 1024 } = {}) {
+  // Claude fix: canvas width w is an option, so the canvas has the same shape as the patch (letters not stretched)
+  const [canvas, ctx] = makeCanvas(w, 256);
+  ctx.clearRect(0, 0, w, 256);
+
+  if (bg) {
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, 256);
+  }
+  if (border) {
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 14;
+    ctx.strokeRect(10, 10, w - 20, 236);
+  }
+
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = font;
+
+  if (lines.length === 1) {
+    ctx.fillText(lines[0], w / 2, 128);
+  } else {
+    ctx.fillText(lines[0], w / 2, 86);
+    ctx.font = 'bold 64px sans-serif';
+    ctx.fillText(lines[1], w / 2, 178);
+  }
+
+  return toTexture(canvas);
+}
+
+function createRescueZoneTexture() {
+  const [canvas, ctx] = makeCanvas(1024, 320);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 1024, 320);
+
+  // Black/white hatched border
+  const hatchW = 28;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 1024, 320);
+  ctx.rect(36, 36, 952, 248);
+  ctx.clip('evenodd');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 1024, 320);
+  ctx.fillStyle = '#141619';
+  for (let i = -320; i < 1344; i += hatchW * 2) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + hatchW, 0);
+    ctx.lineTo(i + hatchW - 320, 320);
+    ctx.lineTo(i - 320, 320);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = '#141619';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(36, 36, 952, 248);
+
+  ctx.fillStyle = '#111316';
+  ctx.font = 'bold 118px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('RESCUE ZONE', 512, 164);
+
+  return toTexture(canvas);
+}
+
+// Claude fix: real metric draught marks. They count from the KEEL (6 m below the waterline), so the
+// waterline reads 6M. The patch covers y = -2 .. +2 (draught 8 m down to 4 m): 256 px per metre.
+// Numbers are 10 cm tall every 20 cm, the bottom of each number is at its draught; whole metres read "5M".
+function createDraughtTexture() {
+  const [canvas, ctx] = makeCanvas(128, 1024);
+  ctx.clearRect(0, 0, 128, 1024);
+  ctx.fillStyle = '#f3f5f8';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  const pxPerM = 256;
+  for (let d10 = 40; d10 <= 80; d10 += 2) {
+    const y = 6 - d10 / 10;                       // height of this draught above the waterline
+    const row = (2 - y) * pxPerM;                 // canvas row (top of the canvas = y +2)
+    const whole = d10 % 10 === 0;
+    ctx.font = `bold ${Math.round(0.1 * pxPerM * 1.3)}px sans-serif`;
+    ctx.fillText(whole ? `${d10 / 10}M` : `${d10 % 10}`, whole ? 10 : 46, row);
+  }
+  return toTexture(canvas);
+}
+
+function createPlimsollTexture() {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#f5f7fa';
+  ctx.fillStyle = '#f5f7fa';
+  ctx.lineWidth = 8;
+
+  // Load-line disc + IR markings
+  ctx.beginPath();
+  ctx.arc(128, 128, 42, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(58, 128);
+  ctx.lineTo(198, 128);
+  ctx.stroke();
+
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('I', 72, 114);
+  ctx.fillText('R', 184, 114);
+
+  return toTexture(canvas);
+}
+
+function createThrusterSignTexture() {
+  const [canvas, ctx] = makeCanvas(512, 160);
+  const stripeW = 32;
+  for (let x = 0; x < 512; x += stripeW) {
+    ctx.fillStyle = (x / stripeW) % 2 === 0 ? '#d62828' : '#f7f9fb';
+    ctx.fillRect(x, 0, stripeW, 160);
+  }
+  ctx.strokeStyle = '#181a1f';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 152);
+
+  ctx.fillStyle = '#111315';
+  ctx.font = 'bold 36px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillRect(54, 44, 404, 72);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('BOW THRUSTER', 256, 82);
+
+  return toTexture(canvas);
+}
+
+/**
+ * Builds a curved decal patch 2.5 cm off the hull shell following getHalfBreadthAt(z, y).
+ * For port side (-X), U is flipped so text reads left-to-right from outside.
+ */
+function buildCurvedSideDecal({
+  name,
+  side, // -1 port, +1 starboard
+  zStart,
+  zEnd,
+  yBot,
+  yTop,
+  texture,
+  offset = 0.025,
+  zSegs = 16,
+  ySegs = 4,
+}) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let iy = 0; iy <= ySegs; iy++) {
+    const ty = iy / ySegs;
+    const y = yBot + (yTop - yBot) * ty;
+    for (let iz = 0; iz <= zSegs; iz++) {
+      const tz = iz / zSegs;
+      const z = zStart + (zEnd - zStart) * tz;
+      const x = side * (getHalfBreadthAt(z, y) + offset);
+      positions.push(x, y, z);
+
+      // Keep text readable (not mirrored) from outside on both port and starboard
+      const u = side > 0 ? 1 - tz : tz;
+      uvs.push(u, ty);
+    }
+  }
+
+  const stride = zSegs + 1;
+  for (let iy = 0; iy < ySegs; iy++) {
+    for (let iz = 0; iz < zSegs; iz++) {
+      const a = iy * stride + iz;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      if (side > 0) {
+        indices.push(a, c, d, a, d, b);
+      } else {
+        indices.push(a, d, c, a, b, d);
+      }
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    map: texture,
+    transparent: true,
+    alphaTest: 0.08,
+    roughness: 0.48,
+    metalness: 0.12,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.name = name;
+  return mesh;
+}
+
+/**
+ * Applies CanvasTexture shell paint, deck textures, red cargo grid strips, and decals to 'hull'.
+ */
+export function applyHullPaint(hull, mats) {
+  // 1. Height-mapped shell textures (kept on existing hullShellAbove / hullBootTop / hullShellBelow)
+  const aboveMesh = hull.getObjectByName('hullShellAbove');
+  const bootMesh = hull.getObjectByName('hullBootTop');
+  const belowMesh = hull.getObjectByName('hullShellBelow');
+
+  if (aboveMesh) {
+    aboveMesh.material = new THREE.MeshStandardMaterial({
+      map: createShellSpeckleTexture('#c22b1f', '#781710', 11),
+      roughness: 0.5,
+      metalness: 0.16,
+    });
+  }
+  if (bootMesh) {
+    bootMesh.material = new THREE.MeshStandardMaterial({
+      map: createShellSpeckleTexture('#241313', '#120909', 22),
+      roughness: 0.62,
+      metalness: 0.25,
+    });
+  }
+  if (belowMesh) {
+    belowMesh.material = new THREE.MeshStandardMaterial({
+      map: createShellSpeckleTexture('#4d1a16', '#2b0d0b', 33),
+      roughness: 0.72,
+      metalness: 0.15,
+    });
+  }
+
+  // 2. Cargo deck & forecastle deck textures
+  const cargoDeck = hull.getObjectByName('cargoDeck');
+  if (cargoDeck) {
+    cargoDeck.material = new THREE.MeshStandardMaterial({
+      map: createCargoDeckTexture(),
+      roughness: 0.8,
+      metalness: 0.08,
+    });
+  }
+
+  const foreDeck = hull.getObjectByName('forecastleDeck');
+  if (foreDeck) {
+    foreDeck.material = new THREE.MeshStandardMaterial({
+      map: createForecastleDeckTexture(),
+      roughness: 0.68,
+      metalness: 0.35,
+    });
+  }
+
+  // 3. Red grid strips on cargo deck (every 3.6 m across, along at x = -4.5, 0, +4.5)
+  const gridGroup = new THREE.Group();
+  gridGroup.name = 'cargoDeckGrid';
+  const gridMat = new THREE.MeshStandardMaterial({
+    color: 0xb8291e,
+    roughness: 0.55,
+    metalness: 0.15,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+
+  const deckY = HULL_DIMS.cargoDeckY + 0.032;
+  const cargoLen = HULL_DIMS.sternZ - HULL_DIMS.forecastleStepZ;
+  const cargoCenterZ = HULL_DIMS.forecastleStepZ + cargoLen * 0.5;
+
+  for (const x of [-4.5, 0, 4.5]) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.14, cargoLen - 1.5), gridMat);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(x, deckY, cargoCenterZ);
+    gridGroup.add(strip);
+  }
+  for (let z = HULL_DIMS.sternZ - 3.6; z > HULL_DIMS.forecastleStepZ + 1.0; z -= 3.6) {
+    const span = Math.max(2.0, getHalfBreadthAt(z, HULL_DIMS.cargoDeckY) * 1.82);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(span, 0.14), gridMat);
+    strip.rotation.x = -Math.PI / 2;
+    strip.position.set(0, deckY, z);
+    gridGroup.add(strip);
+  }
+  hull.add(gridGroup);
+
+  // 4. Curved decals (2.5 cm off shell, polygonOffset, non-mirrored text)
+  const bowNameTex = createTextDecalTexture(['AEMA'], { font: 'bold 170px sans-serif' });
+  const sternNameTex = createTextDecalTexture(['AEMA', 'MUMBAI'], { font: 'bold 88px sans-serif' });
+  const sideAftNameTex = createTextDecalTexture(['AEMA  ·  MUMBAI'], { font: 'bold 150px sans-serif', w: 2048 });
+  const draughtTex = createDraughtTexture();
+  const plimsollTex = createPlimsollTexture();
+  const rescueTex = createRescueZoneTexture();
+  const thrusterTex = createThrusterSignTexture();
+
+  const decals = new THREE.Group();
+  decals.name = 'hullDecals';
+
+  for (const side of [-1, 1]) {
+    const tag = side < 0 ? 'Port' : 'Stbd';
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `bowName${tag}`,
+        side,
+        zStart: -30.5,   // Claude: 6.5 m x 1.4 m (was 10 m x 1.2 m: small, stretched letters)
+        zEnd: -24.0,
+        yBot: 3.9,
+        yTop: 5.3,
+        texture: bowNameTex,
+      })
+    );
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `aftName${tag}`,
+        side,
+        zStart: 26.4,    // Claude: between the fender pairs and below the freeing ports (they hid the old one)
+        zEnd: 31.6,
+        yBot: 1.32,
+        yTop: 1.97,
+        texture: sideAftNameTex,
+      })
+    );
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `draughtBow${tag}`,
+        side,
+        zStart: -34.0,
+        zEnd: -33.5,
+        yBot: -2.0,
+        yTop: 2.0,
+        texture: draughtTex,
+        zSegs: 4,
+        ySegs: 8,
+      })
+    );
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `draughtStern${tag}`,
+        side,
+        zStart: 36.8,
+        zEnd: 37.3,
+        yBot: -2.0,
+        yTop: 2.0,
+        texture: draughtTex,
+        zSegs: 4,
+        ySegs: 6,
+      })
+    );
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `plimsoll${tag}`,
+        side,
+        zStart: 8.6,     // Claude: moved out from behind the RESCUE ZONE board (GUESS, just aft of it);
+        zEnd: 10.0,      // centred on the summer load line y = 0 and below the fender belt
+        yBot: -0.7,
+        yTop: 0.7,
+        texture: plimsollTex,
+        zSegs: 4,
+        ySegs: 4,
+      })
+    );
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `rescueZone${tag}`,
+        side,
+        zStart: -3.5,
+        zEnd: 4.0,
+        yBot: 0.3,
+        yTop: 2.6,
+        texture: rescueTex,
+        zSegs: 16,
+        ySegs: 4,
+      })
+    );
+
+    decals.add(
+      buildCurvedSideDecal({
+        name: `thrusterSign${tag}`,
+        side,
+        zStart: -29.3,   // Claude: smaller and below the fender belt (the belt hid it), over the tunnels
+        zEnd: -27.7,
+        yBot: 0.28,
+        yTop: 0.68,
+        texture: thrusterTex,
+        zSegs: 10,
+        ySegs: 2,
+      })
+    );
+  }
+
+  // Transom decal ("AEMA" / "MUMBAI") at z = +40.03
+  const transomDecal = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.6, 1.0),
+    new THREE.MeshStandardMaterial({
+      map: sternNameTex,
+      transparent: true,
+      alphaTest: 0.08,
+      roughness: 0.48,
+      metalness: 0.12,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    })
+  );
+  transomDecal.name = 'transomNameDecal';
+  transomDecal.position.set(0, 0.62, HULL_DIMS.sternZ + 0.03);   // Claude: below the stern roller (was in the roller gap)
+  decals.add(transomDecal);
+
+  // Keep reference to mats available if callers inspect it
+  decals.userData.sharedMaterials = mats;
+  hull.add(decals);
+}
