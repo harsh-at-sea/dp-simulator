@@ -146,9 +146,25 @@ export const CONFIG = {
     weatherFilterSeconds: 60,  // s, "head into weather" uses the average DP force over about a minute
   },
 
+  // ---------- Screen and controls (redesign, 19 Dec 2026) ----------
+  ui: {
+    startMode: 'VISITOR',      // 'VISITOR' (big buttons, full-screen 3D) or 'OPERATOR' (full DP console)
+    debugKeys: false,          // true = old test keys work too: 0-8 cameras, L T K P H V R
+    visitorViews: [0, 1, 2, 7],   // camera views offered in Visitor mode (Orbit, Bridge, Top-down, Stern thrusters)
+    visitorStormSteps: ['Calm', 'Moderate', 'Rough', 'North Sea storm'],   // "Make it stormy" steps through these
+    visitorHeadIntoWeatherEvery: 45,   // s, Visitor mode re-points the bow into the wind this often (like a DPO would)
+    visitorFailOrder: ['bowTunnel1', 'sternAzimuthStbd', 'bowTunnel2', 'sternAzimuthPort'],   // "Fail a thruster" order
+  },
+
+  // "Push the ship" button: a sideways shove, like a big wave or a bump from another vessel (Visitor mode)
+  disturbance: {
+    pushKn: 1500,              // kN, peak sideways force (GUESS: chosen so the ship moves about 10 m on DP)
+    pushSeconds: 8,            // s, how long the shove lasts (it rises and falls smoothly)
+  },
+
   // ---------- DP operator console (Level 10) ----------
   console: {
-    widthPercent: 33.3,        // % of the screen width used by the console (right side)
+    widthPercent: 38,          // % of the screen width used by the console (right side, Operator mode)
     warningRadius: 3,          // m, yellow circle on the position plot (adjustable on the page)
     alarmRadius: 5,            // m, red circle
     plotRanges: [10, 25, 50, 100, 250],   // m, radius of the outer ring for each zoom step

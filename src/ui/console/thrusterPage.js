@@ -107,7 +107,7 @@ export function createThrusterPage(container, { model }) {
       g.fillStyle = col; g.fillRect(c, y - 8, sgn * pct * half, 16);
       const cx = c + Math.sign(t.cmdThrust || 1) * cmdPct * half;
       g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, y - 13); g.lineTo(cx, y + 13); g.stroke();
-      g.fillStyle = '#7fa9c9'; g.font = '10px Consolas, monospace';
+      g.fillStyle = '#7fa9c9'; g.font = '13px Consolas, monospace';
       g.fillText('PORT', c - half, y + 28); g.fillText('STBD', c + half - 26, y + 28);
       // little ship outline to show where the tunnel is
       g.strokeStyle = '#2e5468'; g.beginPath(); g.moveTo(c, y - 40); g.lineTo(c + 12, y - 22); g.lineTo(c - 12, y - 22); g.closePath(); g.stroke();

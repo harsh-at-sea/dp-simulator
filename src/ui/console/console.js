@@ -99,6 +99,9 @@ export function createConsole(root, deps) {
   // Buttons must not pass keys (like W A S D) on as joystick moves
   root.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') e.stopPropagation(); });
 
+  // Visitor mode: no alarm sound (the status strip shows the state instead)
+  let quiet = false;
+
   // ---------- Every frame ----------
   const clock = root.querySelector('.cs-clock'), caBadge = root.querySelector('.cs-ca');
   function update(dt, simTime) {
@@ -114,7 +117,7 @@ export function createConsole(root, deps) {
     root.querySelector('.js-twist').classList.toggle('off', mode !== 'JOYSTICK');
     for (const [name, p] of Object.entries(pages)) p.update(dt, name === current, mode);
     alarmBar.update(dt);
-    deps.sound.update(dt, deps.alarms.unackedLevel());
+    deps.sound.update(dt, quiet ? null : deps.alarms.unackedLevel());
 
     const ca = deps.consequence.result.status;
     caBadge.textContent = ca === 'IDLE' ? 'CA: —' : `CA: ${ca}`;
@@ -128,5 +131,7 @@ export function createConsole(root, deps) {
     leverCommands: () => pages.Thrusters.leverCommands(),
     clearFootprint: () => pages.Position.clearFootprint(),
     radii: () => pages.Position.radii(),
+    setQuiet: (q) => { quiet = q; },
+    instructorSlot: root.querySelector('.sp2-instr-slot'),
   };
 }

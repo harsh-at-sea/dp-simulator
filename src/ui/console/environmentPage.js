@@ -54,7 +54,7 @@ export function createEnvironmentPage(container, { nav, dp, sensors, env }) {
   }
 
   function drawRose(d) {
-    const size = Math.max(150, Math.min(container.clientWidth - 2, 240));
+    const size = Math.max(150, Math.min(container.clientWidth - 2, 260));
     const k = devicePixelRatio;
     if (canvas.width !== size * k) { canvas.width = canvas.height = size * k; canvas.style.width = canvas.style.height = `${size}px`; }
     const g = canvas.getContext('2d');
@@ -63,7 +63,7 @@ export function createEnvironmentPage(container, { nav, dp, sensors, env }) {
     const c = size / 2, R = c - 16;
     g.strokeStyle = '#1d3a4c'; g.lineWidth = 1;
     g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#4d7890'; g.font = '10px Consolas, monospace';
+    g.fillStyle = '#4d7890'; g.font = '13px Consolas, monospace';
     for (const [t, a] of [['N', 0], ['E', 90], ['S', 180], ['W', 270]]) {
       g.fillText(t, c + Math.sin(a * DEG) * (R + 9) - 3, c - Math.cos(a * DEG) * (R + 9) + 4);
     }

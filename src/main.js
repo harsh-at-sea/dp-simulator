@@ -19,6 +19,9 @@
 // picks the mode: Manual levers, Joystick, Joystick + auto heading, Auto position.
 // Level 11: power plant (buses, generators, bus tie), drills (failures), alarms,
 // consequence analysis (the DP-2 check) and the event log.
+// Screen redesign (19 Dec 2026): top bar, Visitor / Operator modes, Weather pop-up,
+// Help overlay; old test keys only with CONFIG.ui.debugKeys. "Push the ship" adds a
+// short sideways force (sim/disturbance.js). No DP logic changed.
 //   Render   : as fast as the screen refreshes (often 60 Hz).
 //
 // The "accumulator" collects real time from each frame and pays it
@@ -52,6 +55,11 @@ import { createNavigation } from './dp/navigation.js';
 import { createSensorPanel } from './ui/sensorPanel.js';
 import { createDpController } from './dp/controller.js';
 import { createConsole } from './ui/console/console.js';
+import { createTopBar } from './ui/topBar.js';
+import { createWeatherPopup } from './ui/weatherPopup.js';
+import { createHelpOverlay } from './ui/helpOverlay.js';
+import { createVisitorScreen } from './ui/visitor/visitorScreen.js';
+import { createDisturbance } from './sim/disturbance.js';
 import { createPower } from './sim/power.js';
 import { createFailures } from './dp/failures.js';
 import { createConsequence } from './dp/consequence.js';
@@ -111,15 +119,20 @@ const dp = createDpController();
 // Thruster load bars (key P)
 const thrusterBars = createThrusterBars(document.getElementById('thrusterBars'), thrusterModel, allocator);
 
-// ---------- Keys (camera keys 0-8 are in cameras.js; W A S D Q E + arrows are the joystick) ----------
+// ---------- Keys ----------
+// Normal keys: W A S D / arrows + Q E (joystick, in joystick.js), C next view, ? help, Esc close.
+// Old test keys only with CONFIG.ui.debugKeys = true (camera keys 0-8 are in cameras.js).
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;              // typing in a box or moving a slider
+  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.altKey || e.metaKey) return;   // typing, sliders, browser shortcuts
   const k = e.key.toLowerCase();
+  if (e.key === '?') help.toggle();                      // help overlay
+  if (e.key === 'Escape') { help.close(); weatherPopup.close(); }
+  if (k === 'c') topBar.nextView();                      // next camera view
+  if (!CONFIG.ui.debugKeys) return;
   if (k === 'l') labels.toggle();                        // labels on/off
-  if (k === 'c') vesselMesh.userData.toggleCargo();      // deck cargo on/off
   if (k === 't') vesselMesh.userData.toggleTautWire();   // lower / raise the taut wire weight
   if (k === 'p') thrusterBars.toggle();                  // old thruster load bars on/off
-  if (k === 'v') weatherPanel.toggle();                  // weather panel on/off
+  if (k === 'v') weatherPopup.toggle();                  // weather pop-up
   if (k === 'k') sensorPanel.toggle();                   // sensor debug panel (true vs estimate) on/off
   if (k === 'h') hudBox.hidden = !hudBox.hidden;         // old debug HUD on/off
   if (k === 'r') resetAll();                             // put the ship back at the start
@@ -131,12 +144,14 @@ const anchorWorld = new THREE.Vector3();
 const physics = createVesselPhysics({ hullDisplacementTonnes: vesselMesh.userData.hull.displacementTonnes });
 const ship = physics.state;            // { north, east, headingDeg, u, v, r }
 
-function resetAll() { events.add('INFO', 'Ship reset to the start position'); physics.reset(); trail.clear(); dp.setMode('OFF'); nav.reset(); if (opConsole) opConsole.clearFootprint(); }
+function resetAll() { events.add('INFO', 'Ship reset to the start position'); physics.reset(); trail.clear(); dp.setMode('OFF'); sensors.clearReadings(); nav.reset(); if (opConsole) opConsole.clearFootprint(); }
 let opConsole = null;                  // made below, once runDpTest exists
 
 // ---------- One physics step ----------
 const PHYSICS_DT = 1 / CONFIG.sim.physicsHz;   // 0.02 s
 let simTime = 0;                               // s, simulated time since start
+
+const disturbance = createDisturbance();       // "Push the ship" (Visitor mode)
 
 const STEPS_PER_DP = Math.round(CONFIG.sim.physicsHz / CONFIG.sim.dpHz);   // 5 physics steps per DP cycle
 let stepCount = 0;
@@ -185,8 +200,9 @@ function physicsStep(dt) {
   const w = env.waterVelocity();
   physics.setWaterVelocity(w.north, w.east);
 
-  // Total force on the hull moves the ship
-  physics.applyForces(f.X + e.X, f.Y + e.Y, f.N + e.N);
+  // Total force on the hull moves the ship (+ a "Push the ship" shove, if one is running)
+  const p = disturbance.update(dt);
+  physics.applyForces(f.X + e.X + p.X, f.Y + e.Y + p.Y, f.N + e.N + p.N);
   physics.step(dt);
 
   // Sensors take their readings from the new true state
@@ -245,8 +261,12 @@ function frame(now) {
   labels.update(cams.camera);
   thrusterBars.update();
   weatherPanel.update();
-  sensorPanel.update(ship);                           // true vs estimated (the panel is the only place they meet)
+  if (sensorPanelBox.offsetParent) sensorPanel.update(ship);   // true vs estimated, only while it is on screen
   opConsole.update(frameTime, simTime);
+  if (screenMode === 'VISITOR') visitor.update(frameTime);
+  topBar.update();
+  fps += (1 / Math.max(frameTime, 1e-3) - fps) * 0.05;
+  help.setFps(fps);
   if (!hudBox.hidden) hud.update(frameTime, steps, ship, cams.getViewName(), physics.readout(), env);
 }
 
@@ -260,7 +280,7 @@ let downAt = null;
 renderer.domElement.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;   // it was a drag (orbit), not a click
-  if (dp.state.mode !== 'POSITION') return;
+  if (dp.state.mode !== 'POSITION' || screenMode !== 'OPERATOR') return;   // Operator mode only
   const r = renderer.domElement.getBoundingClientRect();
   const ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
   raycaster.setFromCamera(ndc, cams.camera);
@@ -303,12 +323,47 @@ function runDpTest(minutes = 5) {
 // ---------- Operator console (Level 10): right third of the screen ----------
 opConsole = createConsole(document.getElementById('console'), {
   dp, nav, sensors, env, model: thrusterModel, tautWire: tautWire3D,
-  power, failures, consequence, alarms, events, sound, runTest: () => {
+  power, failures, consequence, alarms, events, sound, resetShip: () => resetAll(), runTest: () => {
     const text = runDpTest();
     opConsole.setMode('AUTO');                         // the test leaves the ship on DP
     return text;
   },
 });
+
+// ---------- Screen redesign: Weather pop-up, Help, top bar, Visitor / Operator ----------
+const weatherPopup = createWeatherPopup(document.getElementById('weatherPanel'), events, env);
+const help = createHelpOverlay();
+// The "true vs estimate" debug panel lives at the bottom of the console's Sensors tab now
+const sensorPanelBox = document.getElementById('sensorPanel');
+opConsole.instructorSlot.appendChild(sensorPanelBox);
+sensorPanelBox.hidden = false;
+let fps = 60;
+
+const visitor = createVisitorScreen(document.getElementById('visitor'), {
+  dp, nav, env, model: thrusterModel, failures, disturbance, consequence, events, weatherPanel,
+  resetShip: () => resetAll(),
+  setAuto: () => opConsole.setMode('AUTO'),
+});
+const topBar = createTopBar(document.getElementById('topBar'), {
+  cams, weather: weatherPopup, help, labels,
+  toggleCargo: () => vesselMesh.userData.toggleCargo(),
+  onMode: (m) => setScreenMode(m),
+});
+
+let screenMode = null;
+function setScreenMode(m) {
+  if (m === screenMode) return;
+  screenMode = m;
+  document.body.classList.toggle('mode-visitor', m === 'VISITOR');
+  document.body.classList.toggle('mode-operator', m === 'OPERATOR');
+  document.documentElement.style.setProperty('--console-w', m === 'VISITOR' ? '0px' : `${CONFIG.console.widthPercent}vw`);
+  opConsole.setQuiet(m === 'VISITOR');               // no alarm beeps for visitors
+  topBar.setMode(m);
+  if (m === 'VISITOR') { help.close(); if (labels.isVisible()) labels.toggle(); }
+  events.add('MODE', `Screen: ${m === 'VISITOR' ? 'Visitor' : 'Operator'} mode`);
+  window.dispatchEvent(new Event('resize'));         // the 3D view changes size
+}
+setScreenMode(CONFIG.ui.startMode);
 
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
@@ -319,5 +374,6 @@ window.sim = {
   dp, runDpTest,                                       // e.g. sim.runDpTest()
   console: opConsole,                                  // e.g. sim.console.setMode('AUTO')
   power, failures, consequence, alarms, events,        // e.g. sim.failures.blackout('B', true)
+  setScreenMode, disturbance, visitor,                 // e.g. sim.setScreenMode('OPERATOR')
   fastForward: (seconds) => { for (let i = 0; i < seconds * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); },   // e.g. sim.fastForward(60)
 };

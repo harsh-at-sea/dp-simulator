@@ -17,7 +17,7 @@ const FAULTS = ['ok', 'frozen', 'jump', 'drift', 'off', 'zero'];   // zero = win
 
 export function createSensorPanel(container, sensors, nav, tautWireControls) {
   container.innerHTML = `
-    <div class="sp-title">DP SENSORS (key S)</div>
+    <div class="sp-title">TRUE vs ESTIMATE (instructor view: the DP itself never sees the TRUE column)</div>
     <table class="sp-truth"><tbody></tbody></table>
     <div class="sp-mode"></div>
     <div class="sp-head">Position references</div>

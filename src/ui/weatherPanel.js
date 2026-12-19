@@ -1,6 +1,6 @@
 // =============================================================
 // weatherPanel.js — sliders and presets for the weather (Level 7).
-// Key W shows / hides it. Directions: wind and waves FROM, current TOWARDS.
+// Shown inside the Weather pop-up (weatherPopup.js). Directions: wind and waves FROM, current TOWARDS.
 // =============================================================
 
 import { CONFIG } from '../config.js';
@@ -15,7 +15,7 @@ const SLIDERS = [
 ];
 
 export function createWeatherPanel(container, env) {
-  container.innerHTML = '<div class="wp-title">WEATHER (key V)</div>';
+  container.innerHTML = '<div class="wp-title">WEATHER</div>';
 
   // Preset buttons
   const presets = document.createElement('div');

@@ -18,7 +18,8 @@ export function createSensorsPage(container, { nav, sensors, tautWire }) {
     <div class="sp2-est"></div>
     <div class="pp-head">HEADING · WIND · MOTION</div>
     <table class="sp2-table sp2-others"><tbody></tbody></table>
-    <label class="sp2-check"><input type="checkbox"> MRU correction of antenna positions</label>`;
+    <label class="sp2-check"><input type="checkbox"> MRU correction of antenna positions</label>
+    <details class="sp2-instructor"><summary>Instructor: true vs estimate, sensor fault menus</summary><div class="sp2-instr-slot"></div></details>`;
 
   const refBody = container.querySelector('.sp2-refs tbody');
   const rows = {};

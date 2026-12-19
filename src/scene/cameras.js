@@ -37,8 +37,9 @@ export function createCameraRig(domElement) {
   const tmpA = new THREE.Vector3();
   const tmpB = new THREE.Vector3();
 
-  // Keys 0..8 choose the view
+  // Keys 0..8 choose the view (only with CONFIG.ui.debugKeys on; the view buttons do it otherwise)
   window.addEventListener('keydown', (e) => {
+    if (!CONFIG.ui.debugKeys || e.target.tagName === 'INPUT') return;
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 0 && n < VIEW_NAMES.length) setView(n);
   });
@@ -124,5 +125,5 @@ export function createCameraRig(domElement) {
     camera.updateProjectionMatrix();
   }
 
-  return { camera, update, resize, setView, getViewName: () => VIEW_NAMES[view] };
+  return { camera, update, resize, setView, getView: () => view, getViewName: () => VIEW_NAMES[view] };
 }

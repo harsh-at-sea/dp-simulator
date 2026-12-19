@@ -162,5 +162,11 @@ export function createSensors(tautWireHeadLever) {
     s.faultTime = 0;
   }
 
-  return { list, byName, update, setFault, reflector, tautWire };
+  // Forget the last readings (the ship was put back at the start: old readings would look like a huge jump).
+  // Added 19 Dec 2026 with the screen redesign's Reset button.
+  function clearReadings() {
+    for (const s of list) { s.reading = null; s.time = 0; s.fresh = false; s.timer = 0; }
+  }
+
+  return { list, byName, update, setFault, clearReadings, reflector, tautWire };
 }

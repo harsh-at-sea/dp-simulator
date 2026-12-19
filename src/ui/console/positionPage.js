@@ -79,7 +79,7 @@ export function createPositionPage(container, { dp, nav, runTest }) {
   // ---------- Drawing ----------
   function draw() {
     const W = container.clientWidth - 2;
-    const size = Math.max(160, Math.min(W, 330));
+    const size = Math.max(160, Math.min(W, 360));
     if (canvas.width !== size * devicePixelRatio) {
       canvas.width = canvas.height = size * devicePixelRatio;
       canvas.style.width = canvas.style.height = `${size}px`;
@@ -95,13 +95,13 @@ export function createPositionPage(container, { dp, nav, runTest }) {
 
     g.fillStyle = '#050c12'; g.fillRect(0, 0, size, size);
     // range rings + labels
-    g.strokeStyle = '#1d3a4c'; g.fillStyle = '#4d7890'; g.font = '10px Consolas, monospace'; g.lineWidth = 1;
+    g.strokeStyle = '#1d3a4c'; g.fillStyle = '#4d7890'; g.font = '13px Consolas, monospace'; g.lineWidth = 1;
     for (let i = 1; i <= 4; i++) {
       g.beginPath(); g.arc(c, c, (R * i) / 4, 0, Math.PI * 2); g.stroke();
       g.fillText(`${(range * i) / 4} m`, c + 3, c - (R * i) / 4 + 11);
     }
     g.beginPath(); g.moveTo(c, c - R); g.lineTo(c, c + R); g.moveTo(c - R, c); g.lineTo(c + R, c); g.stroke();
-    g.fillStyle = '#8fd3ff'; g.font = 'bold 12px Consolas, monospace'; g.fillText('N', c - 4, 11);
+    g.fillStyle = '#8fd3ff'; g.font = 'bold 15px Consolas, monospace'; g.fillText('N', c - 5, 14);
 
     if (s.mode !== 'OFF') {
       // warning and alarm circles around the setpoint
@@ -133,7 +133,7 @@ export function createPositionPage(container, { dp, nav, runTest }) {
     g.fillStyle = '#e6f5ff'; g.beginPath(); g.arc(X(est.east), Y(est.north), 2.5, 0, Math.PI * 2); g.fill();
 
     // position reference dots
-    g.font = 'bold 10px Consolas, monospace';
+    g.font = 'bold 13px Consolas, monospace';
     for (const r of nav.references.list()) {
       if (!r.pos) continue;
       const col = r.accepted ? '#7dffb0' : '#ff6b6b';
@@ -144,7 +144,7 @@ export function createPositionPage(container, { dp, nav, runTest }) {
 
     // range note when the ship is off the plot
     const dist = Math.hypot(est.north - centre.north, est.east - centre.east);
-    if (dist > range) { g.fillStyle = '#ffb74d'; g.font = 'bold 11px Consolas, monospace'; g.fillText(`Ship ${dist.toFixed(0)} m away: zoom out`, 8, size - 8); }
+    if (dist > range) { g.fillStyle = '#ffb74d'; g.font = 'bold 14px Consolas, monospace'; g.fillText(`Ship ${dist.toFixed(0)} m away: zoom out`, 8, size - 8); }
   }
 
   function readout() {

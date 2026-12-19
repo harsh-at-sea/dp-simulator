@@ -18,35 +18,35 @@
   </script>
 </head>
 <body>
-  <!-- The 3D canvas is added inside this div by src/scene/renderer.js (left two-thirds) -->
+  <!-- Top bar: Visitor / Operator switch, camera views, Weather, Labels, Help (src/ui/topBar.js) -->
+  <div id="topBar"></div>
+
+  <!-- The 3D canvas is added inside this div by src/scene/renderer.js
+       (full width in Visitor mode, left part in Operator mode) -->
   <div id="viewport"></div>
 
-  <!-- DP operator console (right third), filled by src/ui/console/console.js -->
+  <!-- Visitor mode: status strip, 4 big buttons, caption (src/ui/visitor/visitorScreen.js) -->
+  <div id="visitor"></div>
+
+  <!-- DP operator console (right side, Operator mode), filled by src/ui/console/console.js -->
   <div id="console"></div>
 
-  <!-- Labels with leader lines (key L), filled by src/ui/labels.js -->
+  <!-- Labels with leader lines (Labels button), filled by src/ui/labels.js -->
   <div id="labels"></div>
 
-  <!-- Thruster load bars (key P), filled by src/ui/thrusterBars.js -->
+  <!-- Old thruster load bars (debug key P only), filled by src/ui/thrusterBars.js -->
   <div id="thrusterBars"></div>
 
-  <!-- Weather sliders and presets (key V), filled by src/ui/weatherPanel.js -->
+  <!-- Weather sliders and presets, filled by src/ui/weatherPanel.js; moved into the Weather pop-up -->
   <div id="weatherPanel"></div>
 
-  <!-- Sensor debug panel: true vs estimated (key K), filled by src/ui/sensorPanel.js -->
+  <!-- True vs estimated, filled by src/ui/sensorPanel.js; moved into the console's Sensors tab -->
   <div id="sensorPanel"></div>
 
-  <!-- Old debug heads-up display (key H, hidden at start), filled by src/ui/hud.js -->
+  <!-- Old debug heads-up display (debug key H only, hidden), filled by src/ui/hud.js -->
   <div id="hud"></div>
 
-  <!-- Key help bar -->
-  <div id="help">
-    <b>0</b> Orbit &nbsp; <b>1</b> Bridge &nbsp; <b>2</b> Top-down &nbsp;
-    <b>3</b> Stern quarter &nbsp; <b>4</b> Platform &nbsp; <b>5</b> Underwater &nbsp; <b>6</b> Aft DP &nbsp;
-    <b>7</b> Stern thrusters &nbsp; <b>8</b> Bow thrusters
-    <br><b>W A S D</b> / arrows joystick &nbsp; <b>Q</b>/<b>E</b> twist
-    &nbsp;|&nbsp; <b>V</b> Weather &nbsp; <b>L</b> Labels &nbsp; <b>C</b> Cargo &nbsp; <b>T</b> Taut wire &nbsp; <b>K</b> Sensor debug &nbsp; <b>P</b> Thrust bars &nbsp; <b>H</b> HUD &nbsp; <b>R</b> reset
-  </div>
+  <!-- Every control is listed in the Help overlay (? key or Help button), src/ui/helpOverlay.js -->
 
   <!-- Shown only if something fails while loading -->
   <div id="error" hidden></div>

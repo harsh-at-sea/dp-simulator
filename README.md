@@ -18,11 +18,17 @@ Built by Harsh Shukla (Diploma in Nautical Science, Anglo-Eastern Maritime Acade
 - Power plant: 4 generators, bus A / bus B, bus tie breaker, load % and power limitation
 - Drills: thruster trips, bus blackout, generator trips, sensor faults, all references lost, drive-off
 - Alarms (flashing, ACK, sound with mute), consequence analysis (the DP-2 worst-single-failure check), downloadable event log
-- Coming next: screen and controls redesign, then the Transtech polish (offline, demo and visitor modes)
+- Visitor / Operator screens (redesign)
+- Coming next: the Transtech polish (offline copy, demo mode, README)
 
-## Keys
-`0-8` cameras · `W A S D` / arrows joystick · `Q`/`E` twist · `V` weather · `L` labels · `C` cargo · `T` taut wire ·
-`K` sensor debug · `P` thrust bars · `H` old HUD · `R` reset
+## Controls
+The page opens in **Visitor mode**: the 3D view fills the screen, with four big buttons
+(Make it stormy, Fail a thruster, Push the ship, Reset) and a caption that explains what is happening.
+Switch to **Operator mode** in the top bar for the full DP console (Position, Thrusters, Power,
+Weather, Sensors, Alarms, Drills). Weather and Help are buttons in the top bar.
+
+Keys: `W A S D` / arrows joystick · `Q`/`E` twist · `C` next view · `?` help · `Esc` close pop-up.
+Old test keys work only with `ui.debugKeys: true` in `src/config.js`.
 
 ## Run it locally
 Open the folder in VS Code and start **Live Server** on `index.html` (it must be served over http, not opened as a file).
