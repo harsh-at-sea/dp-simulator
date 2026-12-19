@@ -54,6 +54,7 @@
     const RULES = {
       createRescueBoat:     { name: 'rescueBoat',     budget: 12000 },
       createRescueDavit:    { name: 'rescueDavit',    budget: 6000 },
+      createHull:           { name: 'hull',           budget: 90000, hull: true },
       createSubseaCrane:    { name: 'subseaCrane',    budget: 25000, moving: ['slew', 'mainBoom', 'jib', 'boomRest'] },
       createProvisionCrane: { name: 'provisionCrane', budget: 15000, moving: ['slew', 'mainBoom', 'jib'] },
       createWindlass:       { name: 'windlass',       budget: 15000 },
@@ -134,6 +135,11 @@
         model = mod[name]();
         if (!(model instanceof THREE.Object3D)) throw new Error(`${name}() must return a THREE.Group.`);
         model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        // For the hull, y = 0 is the WATERLINE: show the grey plane as see-through water
+        const isHull = (RULES[name] || {}).hull;
+        deck.material.color.set(isHull ? 0x1d6a8a : 0x6e7378);
+        deck.material.transparent = isHull; deck.material.opacity = isHull ? 0.45 : 1; deck.material.depthWrite = !isHull;
+        deck.scale.setScalar(isHull ? 3 : 1); grid.visible = !isHull;
         scene.add(model);
         html += checkPart(name, model);
       } catch (err) {
@@ -176,7 +182,11 @@
         line(root.name === rule.name ? 'ok' : 'bad', `Group name is '${rule.name || '?'}' (found '${root.name || 'none'}')`) +
         line(!rule.budget || triangles <= rule.budget ? 'ok' : 'warn', `Triangles under ${rule.budget ? rule.budget.toLocaleString() : '?'}`) +
         line(Math.abs(centre.x) < size.x * 0.6 + 0.5 && Math.abs(centre.z) < size.z * 0.6 + 0.5 ? 'ok' : 'warn', `Built around its own origin`) +
-        line(box.min.y > -0.05 ? 'ok' : 'warn', `Nothing below the deck (y ≥ 0) — falls, hook or chain over the side are fine`) +
+        (rule.hull
+        ? line(Math.abs(size.z - 80) < 1.5 && Math.abs(size.x - 18) < 1.2 ? 'ok' : 'warn', `Hull about 80 m long (z) and 18 m wide (x)`) +
+          line(Math.abs(box.min.y + 6) < 0.3 ? 'ok' : 'warn', `Keel about 6 m below the waterline (lowest y ${box.min.y.toFixed(2)})`) +
+          line(['tunnel1', 'tunnel2', 'podPort', 'podStbd', 'cargoDeck'].every((n) => root.getObjectByName(n)) ? 'ok' : 'bad', `Markers tunnel1, tunnel2, podPort, podStbd and mesh cargoDeck present`)
+        : line(box.min.y > -0.05 ? 'ok' : 'warn', `Nothing below the deck (y ≥ 0) — falls, hook or chain over the side are fine`)) +
         line(lights === 0 ? 'ok' : 'bad', `No lights inside (found ${lights})`) +
         line(cameras === 0 ? 'ok' : 'bad', `No cameras inside (found ${cameras})`) +
         line(nonStandard === 0 ? 'ok' : 'warn', `MeshStandardMaterial only (${nonStandard} meshes use other types)`) +
