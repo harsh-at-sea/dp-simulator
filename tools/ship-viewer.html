@@ -32,7 +32,7 @@
   <div id="info">Loading tools/shipPartsModel.js ...</div>
   <div id="keys">
     Drag = rotate &nbsp; Wheel = zoom &nbsp; Right-drag = pan &nbsp;|&nbsp;
-    <b>W</b> wireframe &nbsp; <b>M</b> move the moving parts &nbsp; <b>P</b> person on/off &nbsp; <b>R</b> reset view
+    <b>W</b> wireframe &nbsp; <b>M</b> move the moving parts &nbsp; <b>P</b> person on/off &nbsp; <b>H</b> hull on/off &nbsp; <b>R</b> reset view
   </div>
 
   <script type="module">
@@ -55,6 +55,8 @@
       createRescueBoat:     { name: 'rescueBoat',     budget: 12000 },
       createRescueDavit:    { name: 'rescueDavit',    budget: 6000 },
       createHull:           { name: 'hull',           budget: 90000, hull: true },
+      createSuperstructure: { name: 'superstructure', budget: 80000, hull: true, withHull: true,
+        markers: ['dgps1', 'dgps2', 'anemo1', 'anemo2', 'fanbeam', 'radar1', 'radar2', 'mastheadLight', 'sidelightPort', 'sidelightStbd', 'ramTop', 'ramMid', 'ramBottom', 'dpAlertLamps', 'floodlightPort', 'floodlightStbd', 'bridgeEye', 'aftDpEye', 'frcRecess'] },
       createSubseaCrane:    { name: 'subseaCrane',    budget: 25000, moving: ['slew', 'mainBoom', 'jib', 'boomRest'] },
       createProvisionCrane: { name: 'provisionCrane', budget: 15000, moving: ['slew', 'mainBoom', 'jib'] },
       createWindlass:       { name: 'windlass',       budget: 15000 },
@@ -111,7 +113,7 @@
     scene.add(person);
 
     // ---------- Load the parts file ----------
-    let mod = null, model = null, partName = new URLSearchParams(location.search).get('part');
+    let mod = null, model = null, hullModel = null, partName = new URLSearchParams(location.search).get('part');
     try {
       mod = await import('./shipPartsModel.js');
     } catch (err) {
@@ -142,6 +144,9 @@
         deck.scale.setScalar(isHull ? 3 : 1); grid.visible = !isHull;
         scene.add(model);
         html += checkPart(name, model);
+        // The superstructure is shown on the hull (same origin: midships, waterline). Key H hides the hull.
+        if (hullModel) { scene.remove(hullModel); hullModel = null; }
+        if ((RULES[name] || {}).withHull && mod.createHull) { hullModel = mod.createHull(); scene.add(hullModel); }
       } catch (err) {
         model = null;
         html += `<span class="bad"><b>${name}() failed</b></span><br>${err.message}<br>F12 → Console for details.`;
@@ -183,9 +188,12 @@
         line(!rule.budget || triangles <= rule.budget ? 'ok' : 'warn', `Triangles under ${rule.budget ? rule.budget.toLocaleString() : '?'}`) +
         line(Math.abs(centre.x) < size.x * 0.6 + 0.5 && Math.abs(centre.z) < size.z * 0.6 + 0.5 ? 'ok' : 'warn', `Built around its own origin`) +
         (rule.hull
-        ? line(Math.abs(size.z - 80) < 1.5 && Math.abs(size.x - 18) < 1.2 ? 'ok' : 'warn', `Hull about 80 m long (z) and 18 m wide (x)`) +
-          line(Math.abs(box.min.y + 6) < 0.3 ? 'ok' : 'warn', `Keel about 6 m below the waterline (lowest y ${box.min.y.toFixed(2)})`) +
-          line(['tunnel1', 'tunnel2', 'podPort', 'podStbd', 'cargoDeck'].every((n) => root.getObjectByName(n)) ? 'ok' : 'bad', `Markers tunnel1, tunnel2, podPort, podStbd and mesh cargoDeck present`)
+        ? (rule.markers
+          ? line(rule.markers.every((n) => root.getObjectByName(n)) ? 'ok' : 'bad', `Markers: ${rule.markers.filter((n) => !root.getObjectByName(n)).join(', ') || 'all present'}${rule.markers.some((n) => !root.getObjectByName(n)) ? ' MISSING' : ''}`) +
+            line(box.min.y > 1.9 ? 'ok' : 'warn', `Stands on the decks (lowest y ${box.min.y.toFixed(2)}, cargo deck is 2.0)`)
+          : line(Math.abs(size.z - 80) < 1.5 && Math.abs(size.x - 18) < 1.2 ? 'ok' : 'warn', `Hull about 80 m long (z) and 18 m wide (x)`) +
+            line(Math.abs(box.min.y + 6) < 0.3 ? 'ok' : 'warn', `Keel about 6 m below the waterline (lowest y ${box.min.y.toFixed(2)})`) +
+            line(['tunnel1', 'tunnel2', 'podPort', 'podStbd', 'cargoDeck'].every((n) => root.getObjectByName(n)) ? 'ok' : 'bad', `Markers tunnel1, tunnel2, podPort, podStbd and mesh cargoDeck present`))
         : line(box.min.y > -0.05 ? 'ok' : 'warn', `Nothing below the deck (y ≥ 0) — falls, hook or chain over the side are fine`)) +
         line(lights === 0 ? 'ok' : 'bad', `No lights inside (found ${lights})`) +
         line(cameras === 0 ? 'ok' : 'bad', `No cameras inside (found ${cameras})`) +
@@ -228,6 +236,7 @@
       });
       if (k === 'm') moveOn = !moveOn;
       if (k === 'p') person.visible = !person.visible;
+      if (k === 'h' && hullModel) hullModel.visible = !hullModel.visible;
       if (k === 'r') resetView();
     });
     addEventListener('resize', () => {
