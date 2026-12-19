@@ -56,7 +56,8 @@
       createRescueDavit:    { name: 'rescueDavit',    budget: 6000 },
       createHull:           { name: 'hull',           budget: 90000, hull: true },
       createSuperstructure: { name: 'superstructure', budget: 80000, hull: true, withHull: true,
-        markers: ['dgps1', 'dgps2', 'anemo1', 'anemo2', 'fanbeam', 'radar1', 'radar2', 'mastheadLight', 'sidelightPort', 'sidelightStbd', 'ramTop', 'ramMid', 'ramBottom', 'dpAlertLamps', 'floodlightPort', 'floodlightStbd', 'bridgeEye', 'aftDpEye', 'frcRecess'] },
+        // mast and monkey island (roof equipment) are a separate part, so their markers are not checked here
+        markers: ['sidelightPort', 'sidelightStbd', 'floodlightPort', 'floodlightStbd', 'bridgeEye', 'aftDpEye', 'frcRecess', 'monkeyIsland'] },
       createSubseaCrane:    { name: 'subseaCrane',    budget: 25000, moving: ['slew', 'mainBoom', 'jib', 'boomRest'] },
       createProvisionCrane: { name: 'provisionCrane', budget: 15000, moving: ['slew', 'mainBoom', 'jib'] },
       createWindlass:       { name: 'windlass',       budget: 15000 },
