@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createAccommodation } from './accommodation.js';
 import { createBridge } from './bridge.js';
+import { addAccommodationDetails } from './accommodationDetails.js';
 
 /**
  * Creates the 'superstructure' group with Reply 1 shape fixes and aft floodlight markers.
@@ -21,6 +22,8 @@ export function createSuperstructure() {
   floodlightStbd.name = 'floodlightStbd';
   floodlightStbd.position.set(5.8, 13.0, -8.2);
   group.add(floodlightStbd);
+
+  addAccommodationDetails(group); // Claude: wire Reply 2 details
 
   return group;
 }
