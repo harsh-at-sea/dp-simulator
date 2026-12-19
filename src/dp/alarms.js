@@ -13,6 +13,10 @@
 // Levels: 'alarm' (red, act now) and 'warning' (yellow, look at it).
 // Position and heading alarms clear only below 90 % of their limit, so an
 // error sitting right on the line does not flicker on and off.
+// While the DP is DELIBERATELY turning or moving to a new setpoint (and for
+// 40 s after), the ship lags a little behind the moving target on purpose, so
+// those two limits are 3 x wider (fix, Level 12: they used to alarm during
+// every planned heading change).
 // Everything is written to the event log.
 // =============================================================
 
@@ -27,6 +31,7 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
   const list = [];                         // alarms shown: { id, level, text, time, active, acked }
   const pending = {};                      // id -> seconds the condition has been on
   const follow = {};                       // thruster name -> { secs, lastAngle }
+  let manoeuvreTimer = 0;                  // s left of the relaxed limits after a planned move
 
   // ---------- The checks: each returns { id, level, text, delay } entries that are ON now ----------
   function checks(dt) {
@@ -37,9 +42,15 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     const s = dp.state;
     const starting = est.mode === 'STARTING' || getSimTime() < 5;
 
+    // Planned manoeuvre in progress? (target still walking or turning towards the setpoint)
+    const moving = s.mode !== 'OFF' && (Math.abs(wrap180(s.setpoint.headingDeg - s.target.headingDeg)) > 0.5
+      || Math.hypot(s.setpoint.north - s.target.north, s.setpoint.east - s.target.east) > 0.5);
+    manoeuvreTimer = moving ? A.manoeuvreSettleSeconds : Math.max(0, manoeuvreTimer - dt);
+    const relax = manoeuvreTimer > 0 ? A.manoeuvreFactor : 1;
+
     // Position: warning circle and alarm circle (AUTO POSITION only)
     if (s.mode === 'POSITION' && est.valid) {
-      const { warn, alarm } = getRadii();
+      const r = getRadii(), warn = r.warn * relax, alarm = r.alarm * relax;
       const d = s.error.dist;
       if (d > alarm || (isOn('posAlarm') && d > alarm * A.clearFraction)) add('posAlarm', 'alarm', `Position error ${d.toFixed(1)} m: outside ALARM circle (${alarm} m)`);
       else if (d > warn || (isOn('posWarn') && d > warn * A.clearFraction)) add('posWarn', 'warning', `Position error ${d.toFixed(1)} m: outside warning circle (${warn} m)`);
@@ -47,8 +58,9 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     // Heading deviation (whenever the DP holds heading)
     if (s.mode !== 'OFF') {
       const e = Math.abs(s.error.headingDeg);
-      if (e > A.headingAlarmDeg || (isOn('hdgAlarm') && e > A.headingAlarmDeg * A.clearFraction)) add('hdgAlarm', 'alarm', `Heading deviation ${e.toFixed(1)}° (limit ${A.headingAlarmDeg}°)`);
-      else if (e > A.headingWarnDeg || (isOn('hdgWarn') && e > A.headingWarnDeg * A.clearFraction)) add('hdgWarn', 'warning', `Heading deviation ${e.toFixed(1)}° (limit ${A.headingWarnDeg}°)`);
+      const hA = A.headingAlarmDeg * relax, hW = A.headingWarnDeg * relax;
+      if (e > hA || (isOn('hdgAlarm') && e > hA * A.clearFraction)) add('hdgAlarm', 'alarm', `Heading deviation ${e.toFixed(1)}° (limit ${hA}°)`);
+      else if (e > hW || (isOn('hdgWarn') && e > hW * A.clearFraction)) add('hdgWarn', 'warning', `Heading deviation ${e.toFixed(1)}° (limit ${hW}°)`);
     }
 
     // Thrusters: trip, and "not following command" (how a DP notices a drive-off)

@@ -22,6 +22,9 @@
 // Screen redesign (19 Dec 2026): top bar, Visitor / Operator modes, Weather pop-up,
 // Help overlay; old test keys only with CONFIG.ui.debugKeys. "Push the ship" adds a
 // short sideways force (sim/disturbance.js). No DP logic changed.
+// Level 12: offline Three.js (vendor/), start screen, demo mode, graphics (storm sky,
+// rain, bow spray, night and ship lights, smooth camera, idle orbit) with a quality
+// setting and one switch per effect. Visual only: the simulation is unchanged.
 //   Render   : as fast as the screen refreshes (often 60 Hz).
 //
 // The "accumulator" collects real time from each frame and pays it
@@ -60,6 +63,16 @@ import { createWeatherPopup } from './ui/weatherPopup.js';
 import { createHelpOverlay } from './ui/helpOverlay.js';
 import { createVisitorScreen } from './ui/visitor/visitorScreen.js';
 import { createDisturbance } from './sim/disturbance.js';
+import { createAtmosphere } from './scene/atmosphere.js';
+import { createRain } from './scene/rain.js';
+import { createSpray } from './scene/spray.js';
+import { createShipLights } from './scene/shipLights.js';
+import { createPlatformLights } from './scene/platformLights.js';
+import { createGraphics } from './scene/graphics.js';
+import { createSettingsPopup } from './ui/settingsPopup.js';
+import { createStartScreen } from './ui/startScreen.js';
+import { createIdle } from './ui/idle.js';
+import { createDemo } from './ui/demo.js';
 import { createPower } from './sim/power.js';
 import { createFailures } from './dp/failures.js';
 import { createConsequence } from './dp/consequence.js';
@@ -78,7 +91,7 @@ const underwater = createUnderwater(scene, skyParts);   // sets scene.fog — be
 const sea = createSea(scene);
 skyParts.onSunChange(sea.setSunDirection);
 
-createPlatform(scene);
+const platform = createPlatform(scene);
 const buoy = createBuoy(scene);
 createSeabed(scene);                                  // at the water depth (taut wire weight lands here)
 const fanbeamTarget = createFanbeamTarget(scene);   // reflector on the platform
@@ -126,7 +139,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.ctrlKey || e.altKey || e.metaKey) return;   // typing, sliders, browser shortcuts
   const k = e.key.toLowerCase();
   if (e.key === '?') help.toggle();                      // help overlay
-  if (e.key === 'Escape') { help.close(); weatherPopup.close(); }
+  if (e.key === 'Escape') { help.close(); weatherPopup.close(); settings.close(); }
   if (k === 'c') topBar.nextView();                      // next camera view
   if (!CONFIG.ui.debugKeys) return;
   if (k === 'l') labels.toggle();                        // labels on/off
@@ -227,7 +240,7 @@ function frame(now) {
   lastTime = now;
 
   // Pay out the collected time in fixed physics steps
-  accumulator += frameTime;
+  accumulator += frameTime * timeScale;               // timeScale 4 = the demo's time-lapse
   let steps = 0;
   while (accumulator >= PHYSICS_DT) {
     physicsStep(PHYSICS_DT);
@@ -253,8 +266,9 @@ function frame(now) {
   setpointMarker.update(dp.state, (x, z) => env.elevation(x, z, simTime));
   buoy.position.y = env.elevation(buoy.position.x, buoy.position.z, simTime);   // buoy rides the waves
   skyParts.setShadowCentre(vesselMesh.position);   // shadows follow the ship
-  cams.update(ship);
+  cams.update(ship, frameTime);
   underwater.update(cams.camera);
+  updateGraphics(frameTime);
   sea.update(frameTime, env.waveTrains(), vesselMesh.position.x, vesselMesh.position.z, simTime, env.settings.waveHs);
   renderer.render(scene, cams.camera);
 
@@ -267,6 +281,10 @@ function frame(now) {
   topBar.update();
   fps += (1 / Math.max(frameTime, 1e-3) - fps) * 0.05;
   help.setFps(fps);
+  settings.update(frameTime);
+  demo.update(frameTime);
+  idle.update(frameTime);
+  if (++framesDrawn === 20) startScreen.ready();      // the world is on screen: the start buttons can be used
   if (!hudBox.hidden) hud.update(frameTime, steps, ship, cams.getViewName(), physics.readout(), env);
 }
 
@@ -339,15 +357,60 @@ opConsole.instructorSlot.appendChild(sensorPanelBox);
 sensorPanelBox.hidden = false;
 let fps = 60;
 
+// ---------- Level 12: graphics effects, quality, settings ----------
+const atmosphere = createAtmosphere({ scene, renderer, skyParts, sea, underwater, env });
+const rain = createRain(scene);
+const spray = createSpray(scene, vesselMesh);
+const shipLights = createShipLights(vesselMesh);
+const platformLights = createPlatformLights(platform);
+const graphics = createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams });
+const settings = createSettingsPopup(graphics, () => fps);
+let timeScale = 1, framesDrawn = 0;
+
+// DP alert lamp colour from what the DP knows (green normal, yellow degraded, red position at risk)
+function dpAlertStatus() {
+  if (dp.state.mode === 'OFF') return 'off';
+  const red = ['posAlarm', 'hdgAlarm', 'posLost', 'deadReck'];
+  if (alarms.list.some((a) => a.active && red.includes(a.id))) return 'red';
+  const degraded = consequence.result.status === 'FAILED' || thrusterModel.list.some((t) => !t.available)
+    || Object.values(power.state.buses).some((b) => !b.alive);
+  return degraded ? 'yellow' : 'green';
+}
+
+function updateGraphics(dt) {
+  const ws = env.settings;
+  const toward = (ws.windFromDeg + 180) * Math.PI / 180, wv = ws.windKn * 0.5144;
+  const windN = wv * Math.cos(toward), windE = wv * Math.sin(toward);
+  atmosphere.update(dt);
+  rain.update(dt, cams.camera, ws.waveHs, windN, windE, underwater.isUnderwater());
+  spray.update(dt, (x, z) => env.elevation(x, z, simTime), windN, windE);
+  // speed through the water (for the navigation lights): ship velocity minus the current
+  const h = ship.headingDeg * Math.PI / 180, w = env.waterVelocity();
+  const vN = ship.u * Math.cos(h) - ship.v * Math.sin(h) - w.north, vE = ship.u * Math.sin(h) + ship.v * Math.cos(h) - w.east;
+  const dark = atmosphere.darkness();
+  shipLights.update(cams.camera, ship, dark, Math.hypot(vN, vE) / 0.5144, dpAlertStatus());
+  platformLights.update(dark);
+}
+
 const visitor = createVisitorScreen(document.getElementById('visitor'), {
   dp, nav, env, model: thrusterModel, failures, disturbance, consequence, events, weatherPanel,
   resetShip: () => resetAll(),
   setAuto: () => opConsole.setMode('AUTO'),
+  paused: () => demo.running(),
 });
+const demo = createDemo({
+  env, dp, nav, failures, consequence, cams, events, opConsole,
+  getMode: () => screenMode,
+  resetShip: () => resetAll(),
+  setAuto: () => opConsole.setMode('AUTO'),
+  setTimeScale: (k) => { timeScale = k; },
+});
+const idle = createIdle({ cams, isAllowed: () => screenMode === 'VISITOR' && !demo.running() && graphics.state.effects.idleOrbit && !startScreen.isOpen() });
 const topBar = createTopBar(document.getElementById('topBar'), {
   cams, weather: weatherPopup, help, labels,
   toggleCargo: () => vesselMesh.userData.toggleCargo(),
   onMode: (m) => setScreenMode(m),
+  settings, demo,
 });
 
 let screenMode = null;
@@ -365,6 +428,13 @@ function setScreenMode(m) {
 }
 setScreenMode(CONFIG.ui.startMode);
 
+// Title screen over everything until the first click (which also unlocks the alarm sound)
+const startScreen = createStartScreen({
+  onVisitor: () => setScreenMode('VISITOR'),
+  onDemo: () => { setScreenMode('VISITOR'); demo.start(); },
+  onOperator: () => setScreenMode('OPERATOR'),
+});
+
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
   ship, physics, setSun: skyParts.setSun, setView: cams.setView, scene, vessel: vesselMesh, getSimTime: () => simTime,
@@ -375,5 +445,7 @@ window.sim = {
   console: opConsole,                                  // e.g. sim.console.setMode('AUTO')
   power, failures, consequence, alarms, events,        // e.g. sim.failures.blackout('B', true)
   setScreenMode, disturbance, visitor,                 // e.g. sim.setScreenMode('OPERATOR')
+  graphics, atmosphere, demo, spray,                   // e.g. sim.graphics.setTime('Night'), sim.demo.start()
+  getTimeScale: () => timeScale,
   fastForward: (seconds) => { for (let i = 0; i < seconds * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); },   // e.g. sim.fastForward(60)
 };

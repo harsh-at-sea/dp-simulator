@@ -91,13 +91,14 @@ export function createVisitorScreen(root, d) {
   function update(dt) {
     time += dt;
     const s = d.dp.state;
+    const paused = d.paused && d.paused();             // the demo is running: it drives the ship, not us
     // DP back on after Reset, or if something switched it off
-    if (s.mode !== 'POSITION') {
+    if (!paused && s.mode !== 'POSITION') {
       autoTimer = autoTimer > 0 ? autoTimer - dt : 0;
       if (autoTimer === 0 && d.nav.estimate().valid) { d.setAuto(); headTimer = 3; }
     }
     // keep the bow into the weather
-    if (s.mode === 'POSITION') {
+    if (!paused && s.mode === 'POSITION') {
       headTimer -= dt;
       if (headTimer <= 0) { faceWeather(d); headTimer = U.visitorHeadIntoWeatherEvery; }
     }

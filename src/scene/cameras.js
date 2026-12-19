@@ -10,6 +10,9 @@
 //   7 Stern thrusters, 8 Bow thrusters : underwater close-ups (Level 4)
 // Positions are given relative to the ship (forward, starboard, up)
 // in config.js, so every view follows the ship when it moves.
+// Level 12: SMOOTH MOVES — when the view changes, the camera glides from where
+// it was to the new view over 1.2 s (eased), instead of jumping. And an IDLE
+// ORBIT: setAutoRotate(true) makes the Orbit view circle the ship slowly.
 // =============================================================
 
 import * as THREE from 'three';
@@ -37,6 +40,12 @@ export function createCameraRig(domElement) {
   const tmpA = new THREE.Vector3();
   const tmpB = new THREE.Vector3();
 
+  // Smooth move between views: start pose, the view's real pose, and progress 0..1
+  let smooth = CONFIG.graphics.effects.smoothCamera;
+  let move = 1;
+  const startPos = new THREE.Vector3(), startQuat = new THREE.Quaternion();
+  const finalPos = new THREE.Vector3(), finalQuat = new THREE.Quaternion();
+
   // Keys 0..8 choose the view (only with CONFIG.ui.debugKeys on; the view buttons do it otherwise)
   window.addEventListener('keydown', (e) => {
     if (!CONFIG.ui.debugKeys || e.target.tagName === 'INPUT') return;
@@ -45,6 +54,11 @@ export function createCameraRig(domElement) {
   });
 
   function setView(n) {
+    if (n === view) return;
+    if (smooth && orbitStarted) {            // remember where we are, to glide from here
+      startPos.copy(camera.position); startQuat.copy(camera.quaternion);   // (mid-move: from where it is drawn now)
+      move = 0;
+    }
     if (view === 0 && n !== 0) {
       savedOrbitOffset.subVectors(camera.position, controls.target);  // save orbit position
     }
@@ -54,10 +68,13 @@ export function createCameraRig(domElement) {
     view = n;
     controls.enabled = (view === 0);
     camera.up.set(0, 1, 0);   // top-down changes this, so reset it for the others
+    finalPos.copy(camera.position); finalQuat.copy(camera.quaternion);   // the new view starts from here
   }
 
-  // Call every frame with the ship state { north, east, headingDeg }
-  function update(ship) {
+  // Call every frame with the ship state { north, east, headingDeg } and the frame time (s)
+  function update(ship, dt = 1 / 60) {
+    // During a smooth move the camera was drawn part-way: put it back on the real view first
+    if (move < 1) { camera.position.copy(finalPos); camera.quaternion.copy(finalQuat); }
     const shipPos = nedToWorld(ship.north, ship.east, 0, tmpA);
 
     if (view === 0) {
@@ -118,6 +135,17 @@ export function createCameraRig(domElement) {
     }
 
     lastShipPos.copy(shipPos);
+
+    // Smooth move: draw the camera part-way between the old pose and the new view (ease in and out)
+    if (move < 1) {
+      move = Math.min(1, move + dt / CONFIG.graphics.cameraMoveSeconds);
+      finalPos.copy(camera.position); finalQuat.copy(camera.quaternion);
+      if (move < 1) {
+        const e = move * move * (3 - 2 * move);
+        camera.position.lerpVectors(startPos, finalPos, e);
+        camera.quaternion.slerpQuaternions(startQuat, finalQuat, e);
+      }
+    }
   }
 
   function resize(w, h) {
@@ -125,5 +153,14 @@ export function createCameraRig(domElement) {
     camera.updateProjectionMatrix();
   }
 
-  return { camera, update, resize, setView, getView: () => view, getViewName: () => VIEW_NAMES[view] };
+  function setAutoRotate(on) {
+    controls.autoRotate = on;
+    controls.autoRotateSpeed = CONFIG.graphics.idleOrbitSpeed;
+  }
+
+  return {
+    camera, update, resize, setView, getView: () => view, getViewName: () => VIEW_NAMES[view],
+    setSmooth: (on) => { smooth = on; if (!on && move < 1) { move = 1; camera.position.copy(finalPos); camera.quaternion.copy(finalQuat); } },
+    setAutoRotate,
+  };
 }

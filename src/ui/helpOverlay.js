@@ -18,6 +18,8 @@ export function createHelpOverlay() {
             <tr><td><b>View buttons</b></td><td>Camera position. In Overview, drag to turn, wheel to zoom</td></tr>
             <tr><td><b>Weather ▾</b></td><td>Presets (applies and closes) and fine-tune sliders</td></tr>
             <tr><td><b>Labels</b> / <b>Cargo</b></td><td>Name tags on the DP equipment / deck cargo on or off (Operator)</td></tr>
+            <tr><td><b>▶ Demo</b></td><td>A 3.5-minute story that runs by itself; any key or click stops it</td></tr>
+            <tr><td><b>⚙ Settings</b></td><td>Quality (Low / Medium / High), Day / Dusk / Night, each effect on or off</td></tr>
           </table>
           <h3>Visitor mode</h3>
           <table>

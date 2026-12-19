@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 
 export function createUnderwater(scene, skyParts) {
-  const above = CONFIG.fog;
+  const above = { ...CONFIG.fog };   // Level 12: atmosphere.js changes these for storm and night (setAboveFog)
   const below = CONFIG.underwater;
 
   // Normal haze above water
@@ -55,5 +55,12 @@ export function createUnderwater(scene, skyParts) {
     }
   }
 
-  return { update, isUnderwater: () => isUnder };
+  // Level 12: haze above water changes with storm and night
+  function setAboveFog(colour, near, far) {
+    aboveColour.set(colour);
+    above.near = near; above.far = far;
+    if (isUnder === false) { scene.fog.color.copy(aboveColour); scene.fog.near = near; scene.fog.far = far; }
+  }
+
+  return { update, setAboveFog, isUnderwater: () => isUnder };
 }

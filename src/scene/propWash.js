@@ -168,7 +168,11 @@ export function createPropWash(scene) {
 
   // ---------- Every frame ----------
   // seaHeight(x, z) = wave height there (Level 7), so the wake rides on the waves
+  let enabled = CONFIG.graphics.effects.propWash;   // Level 12 switch
   function update(dt, emitters, seaHeight) {
+    bubbles.visible = enabled;
+    for (const p of Object.values(patches)) p.mesh.visible = enabled;
+    if (!enabled) return;
     dt = Math.min(dt, 0.1);
     for (const e of emitters) {
       // Bubbles
@@ -229,5 +233,5 @@ export function createPropWash(scene) {
   resize(window.innerHeight);
   window.addEventListener('resize', () => resize(window.innerHeight));
 
-  return { update };
+  return { update, setEnabled: (on) => { enabled = on; } };
 }

@@ -7,12 +7,12 @@
   <link rel="stylesheet" href="style.css">
 
   <!-- Import map: tells the browser where "three" and "three/addons/" come from.
-       Level 12 swaps these two URLs for the local copy in vendor/ so it runs offline. -->
+       Level 12: a local copy in vendor/three (version 0.160.0), so it runs with no internet. -->
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
       }
     }
   </script>

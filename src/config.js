@@ -146,6 +146,52 @@ export const CONFIG = {
     weatherFilterSeconds: 60,  // s, "head into weather" uses the average DP force over about a minute
   },
 
+  // ---------- Graphics (Level 12) ----------
+  // Every effect has its own switch (Settings pop-up, or change it here). Quality presets
+  // turn the heavy parts down for slower laptops; the choice is remembered in the browser.
+  graphics: {
+    quality: 'Medium',         // 'Low', 'Medium' or 'High' when the page first opens
+    qualityPresets: {
+      Low:    { pixelRatio: 1,    shadows: false, shadowMapSize: 1024, rainDrops: 1500, sprayParticles: 300,  deckSpotlights: false, clouds: false },
+      Medium: { pixelRatio: 1.25, shadows: true,  shadowMapSize: 1024, rainDrops: 3500, sprayParticles: 700,  deckSpotlights: true,  clouds: true },
+      High:   { pixelRatio: 2,    shadows: true,  shadowMapSize: 2048, rainDrops: 7000, sprayParticles: 1400, deckSpotlights: true,  clouds: true },
+    },
+    effects: {                 // starting state of each on/off switch
+      stormSky: true,          // darker sky, haze and clouds as the weather gets worse
+      rain: true,              // rain streaks from Rough weather up (heavier in a storm)
+      bowSpray: true,          // spray when the bow meets a wave
+      navLights: true,         // navigation + RAM lights glow (and the sector rules apply)
+      deckLights: true,        // deck floodlights, lit windows, platform lights (at dusk / night)
+      dpAlertLights: true,     // green / yellow / red DP alert lamps on the bridge roof
+      smoothCamera: true,      // views glide into each other instead of jumping
+      idleOrbit: true,         // Visitor mode: after a minute without input the camera circles the ship
+      propWash: true,          // bubbles and wake behind running thrusters (Level 4)
+    },
+    timeOfDay: 'Day',          // 'Day', 'Dusk' or 'Night'
+    times: {                   // sun (and moon) for each time of day: elevation, bearing in degrees
+      Day:   { sunElev: 14, sunAz: 200 },
+      Dusk:  { sunElev: 1.5, sunAz: 250 },
+      Night: { sunElev: -12, sunAz: 250, moonElev: 35, moonAz: 120 },
+    },
+    cameraMoveSeconds: 1.2,    // s, length of a smooth camera move between views
+    idleSeconds: 60,           // s without mouse / keys before the idle orbit starts (Visitor mode)
+    idleOrbitSpeed: 0.35,      // OrbitControls autoRotate speed (about 3 min per turn)
+    rain: {
+      startHs: 2.5,            // m, rain begins at this wave height (Rough) ...
+      fullHs: 6,               // m, ... and is heaviest here (storm)
+      fallSpeed: 9,            // m/s, raindrop speed
+      boxSize: 70,             // m, rain is drawn in a box this wide around the camera
+      boxHeight: 45,           // m
+      streakLength: 1.1,       // m, length of one drawn streak
+    },
+    spray: {
+      minRelativeSpeed: 1.6,   // m/s, the bow must be meeting the water at least this fast ...
+      maxGapToDeck: 3.5,       // m, ... with the wave crest this close to the forecastle deck
+      particleLife: 1.6,       // s
+      burstSize: 0.25,         // share of the particle pool thrown up by one slam
+    },
+  },
+
   // ---------- Screen and controls (redesign, 19 Dec 2026) ----------
   ui: {
     startMode: 'VISITOR',      // 'VISITOR' (big buttons, full-screen 3D) or 'OPERATOR' (full DP console)
@@ -214,6 +260,9 @@ export const CONFIG = {
     headingAlarmDeg: 5,        // deg: alarm
     delaySeconds: 2,           // s, a condition must last this long before its alarm sounds (stops flicker)
     clearFraction: 0.9,        // position / heading alarms clear below 90 % of their limit (hysteresis)
+    manoeuvreFactor: 3,        // while the DP deliberately turns / moves the setpoint, heading and position limits are 3 x wider
+    manoeuvreSettleSeconds: 40, // ... and stay wider this long after the move ends (the ship catches up). Real DP
+                                //     systems relax these limits during a planned heading change for the same reason.
     beepEverySeconds: { alarm: 2, warning: 5 },   // s between beeps while an alarm is not acknowledged
   },
 

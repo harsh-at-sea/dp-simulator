@@ -2,6 +2,9 @@
 // sky.js — physical sky (Three.js Sky addon), the sun light,
 // and image-based lighting taken from the sky.
 // Call setSun(elevationDeg, azimuthDeg) any time to move the sun.
+// Level 12: the light can come from another direction than the sky's sun
+// (at night the sun is below the horizon but the moon lights the scene):
+// setLightDirection(dir) / null; refreshEnvironment() re-captures the sky.
 // =============================================================
 
 import * as THREE from 'three';
@@ -37,9 +40,10 @@ export function createSky(scene, renderer) {
   const shadowCentre = new THREE.Vector3();
 
   // Keep the shadow square centred on the ship as it moves
+  let lightDirection = null;   // null = the light comes from the sun
   function placeSunLight() {
     sunLight.target.position.copy(shadowCentre);
-    sunLight.position.copy(shadowCentre).addScaledVector(sunDirection, 400);
+    sunLight.position.copy(shadowCentre).addScaledVector(lightDirection || sunDirection, 400);
   }
   function setShadowCentre(worldPos) {
     shadowCentre.copy(worldPos);
@@ -65,15 +69,23 @@ export function createSky(scene, renderer) {
     u.sunPosition.value.copy(sunDirection);
     placeSunLight();
 
-    // Rebuild the sky lighting texture (move sky into a temporary scene, capture, move back)
+    refreshEnvironment();
+    listeners.forEach(fn => fn(sunDirection));
+  }
+
+  // Rebuild the sky lighting texture (move sky into a temporary scene, capture, move back)
+  function refreshEnvironment() {
     if (envTarget) envTarget.dispose();
+    const wasVisible = sky.visible;
+    sky.visible = true;
     envScene.add(sky);
     envTarget = pmrem.fromScene(envScene);
     scene.add(sky);
+    sky.visible = wasVisible;
     scene.environment = envTarget.texture;
-
-    listeners.forEach(fn => fn(sunDirection));
   }
+
+  function setLightDirection(dir) { lightDirection = dir; placeSunLight(); }
 
   function onSunChange(fn) {
     listeners.push(fn);
@@ -82,5 +94,5 @@ export function createSky(scene, renderer) {
 
   setSun(CONFIG.sun.elevationDeg, CONFIG.sun.azimuthDeg);
 
-  return { sky, sunLight, sunDirection, setSun, onSunChange, setShadowCentre };
+  return { sky, sunLight, fill, sunDirection, setSun, onSunChange, setShadowCentre, setLightDirection, refreshEnvironment };
 }

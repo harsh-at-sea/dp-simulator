@@ -132,6 +132,7 @@ export function createConsole(root, deps) {
     clearFootprint: () => pages.Position.clearFootprint(),
     radii: () => pages.Position.radii(),
     setQuiet: (q) => { quiet = q; },
+    showPage,                                        // Level 12: the demo opens the page it talks about
     instructorSlot: root.querySelector('.sp2-instr-slot'),
   };
 }

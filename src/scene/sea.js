@@ -141,12 +141,13 @@ export function createSea(scene) {
   const calmColour = new THREE.Color(c.waterColour);
   const stormColour = new THREE.Color(0x1b3238);
   let lastHs = -1;
+  let darkness = 0;        // Level 12: 0 = day, 1 = night (atmosphere.js darkens the water)
   function setSeaState(Hs) {
     if (Math.abs(Hs - lastHs) < 0.01) return;
     lastHs = Hs;
     const k = Math.min(1, Hs / 6);
     water.material.uniforms.distortionScale.value = c.distortionScale + 4 * k;
-    water.material.uniforms.waterColor.value.copy(calmColour).lerp(stormColour, k);
+    water.material.uniforms.waterColor.value.copy(calmColour).lerp(stormColour, k).multiplyScalar(1 - 0.85 * darkness);
     U.uFoam.value = Math.max(0, Math.min(1, (Hs - 1.8) / 4));          // whitecaps start at about 2 m, full in a storm
   }
 
@@ -170,7 +171,9 @@ export function createSea(scene) {
     setSeaState(Hs);
   }
 
-  return { water, setSunDirection, update };
+  function setDarkness(d) { darkness = d; lastHs = -1; }   // forces the colour to be recomputed
+
+  return { water, setSunDirection, update, setDarkness };
 }
 
 // -------------------------------------------------------------

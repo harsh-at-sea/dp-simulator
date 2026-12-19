@@ -9,8 +9,9 @@
 export function pickCaption(s) {
   if (!s.dpOn) return 'DP is switching on: the computer is reading the GPS, laser and compasses before it takes control.';
   if (s.pushing) return 'A big shove, like a wave or a bump, is pushing the ship sideways. The thrusters push back as hard as they can.';
-  if (s.drifting) return `The weather is stronger than the thrusters from this angle, so the ship is losing its spot (${s.err.toFixed(0)} m). A real DP officer would stop work and move away.`;
+  if (s.drifting && s.windKn >= 25) return `The weather is stronger than the thrusters from this angle, so the ship is losing its spot (${s.err.toFixed(0)} m). A real DP officer would stop work and move away.`;
   if (s.sincePush < 90 && s.err > 1.5) return `The ship was pushed ${s.err.toFixed(0)} m off its spot. The DP computer is bringing it back slowly and smoothly.`;
+  if (s.err > 6) return `The ship is ${s.err.toFixed(0)} m from its spot. The DP computer is bringing it back at a slow, safe speed.`;
   if (s.failedLabel && s.sinceFail < 25) return `${s.failedLabel} has failed. The computer noticed at once and shares its work between the other thrusters.`;
   if (Math.abs(s.turningDeg) > 6) return 'The ship is turning its bow into the weather, because a ship is much easier to hold head-on than side-on.';
   if (s.failedLabel) return `${s.failedLabel} is still out of action, yet the ship holds its spot with the thrusters it has left.`;
