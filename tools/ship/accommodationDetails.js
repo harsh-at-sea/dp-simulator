@@ -47,41 +47,58 @@ function makeFrameGeometry(outerW, outerH, wallT, depth, radius = 0.04) {
     Math.max(0.01, radius - wallT * 0.5)
   );
   outer.holes.push(hole);
-  const geom = new THREE.ExtrudeGeometry(outer, {
-    depth,
-    bevelEnabled: false,
-  });
+  const geom = new THREE.ExtrudeGeometry(outer, { depth, bevelEnabled: false });
   geom.translate(0, 0, -depth * 0.5);
   return geom;
 }
 
-function getOrCreateWindowGlassMat(group, mats) {
+function getOrCreateAccWindowGlassMat(group) {
   let found = null;
   group.traverse((obj) => {
-    if (!found && obj.isMesh && obj.material && obj.material.name === 'windowGlass') {
+    if (!found && obj.isMesh && obj.material && obj.material.name === 'accWindowGlass') {
       found = obj.material;
     }
   });
   if (found) return found;
 
-  const mat = mats.cabGlass.clone();
-  mat.name = 'windowGlass';
-  mat.opacity = 0.22;
-  mat.side = THREE.DoubleSide;
-  mat.depthWrite = false;
-  return mat;
+  return new THREE.MeshStandardMaterial({
+    name: 'accWindowGlass',
+    color: 0x1a2630,
+    metalness: 0.55,
+    roughness: 0.18,
+  });
+}
+
+function createImoSignTexture(text, bgHex, fgHex) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = fgHex;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(6, 6, 244, 84);
+  ctx.fillStyle = fgHex;
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 48);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
- * Recessed rectangular/square windows with frames and rain eyebrows (InstancedMesh),
- * plus bolted round portholes on the red accommodation tiers.
+ * Reply 2: Recessed windows, portholes + glass discs, seams, stiffeners, gutters, pipes.
  */
-function buildRecessedWindowsAndPortholes(mats, windowGlassMat) {
+function buildRecessedWindowsAndPortholes(mats, accGlassMat) {
   const group = new THREE.Group();
   group.name = 'accRecessedWindows';
 
-  const rectPlacements = []; // { x, y, z, rotY, w, h }
-  const portholePlacements = []; // { x, y, z, rotY }
+  const rectPlacements = [];
+  const portholePlacements = [];
 
   for (const side of [-1, 1]) {
     const rotY = side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
@@ -89,16 +106,13 @@ function buildRecessedWindowsAndPortholes(mats, windowGlassMat) {
       const xAB = side * (getDeckHalfBeam(z) + 0.02);
       const yBase = getDeckY(z) + 1.65;
 
-      // Square window on A/B red wall
       rectPlacements.push({ x: xAB, y: yBase, z, rotY, w: 0.86, h: 0.64 });
 
-      // Round porthole between A/B tiers & upper row forward
       if (z >= -34.0) {
         portholePlacements.push({ x: xAB, y: yBase + 1.25, z: z - 0.6, rotY });
         rectPlacements.push({ x: xAB, y: yBase + 2.4, z, rotY, w: 0.82, h: 0.62 });
       }
 
-      // Rectangular window on C white tier
       if (z >= -27.5) {
         const xC = side * (Math.max(0.4, getDeckHalfBeam(z) - 0.8) + 0.02);
         rectPlacements.push({ x: xC, y: 11.8, z, rotY, w: 1.05, h: 0.66 });
@@ -106,23 +120,22 @@ function buildRecessedWindowsAndPortholes(mats, windowGlassMat) {
     }
   }
 
-  // Aft bulkhead windows (skipping x = 0 centreline)
-  for (const sx of [-2.8, 2.8]) {
-    rectPlacements.push({ x: sx, y: 9.0, z: -7.72, rotY: Math.PI, w: 0.88, h: 0.64 });
+  // Aft bulkhead windows (clear of x = 0 centreline and clear of doors)
+  for (const sx of [-3.4, 3.4]) {
+    rectPlacements.push({ x: sx, y: 8.85, z: -7.72, rotY: Math.PI, w: 0.84, h: 0.62 });
   }
-  for (const sx of [-2.6, 1.2, 3.0]) {
-    rectPlacements.push({ x: sx, y: 11.8, z: -7.72, rotY: Math.PI, w: 1.02, h: 0.66 });
+  for (const sx of [-3.2, 2.8]) {
+    rectPlacements.push({ x: sx, y: 11.65, z: -7.72, rotY: Math.PI, w: 0.96, h: 0.62 });
   }
 
   const frameGeom = makeFrameGeometry(0.92, 0.7, 0.045, 0.08, 0.05);
   const browGeom = new THREE.BoxGeometry(1.02, 0.045, 0.14);
   const recessGeom = new THREE.BoxGeometry(0.84, 0.6, 0.06);
-
   const dummy = new THREE.Object3D();
 
   const framesInst = new THREE.InstancedMesh(frameGeom, mats.superstructureWhite, rectPlacements.length);
   const browsInst = new THREE.InstancedMesh(browGeom, mats.darkSteel, rectPlacements.length);
-  const glassInst = new THREE.InstancedMesh(recessGeom, windowGlassMat, rectPlacements.length);
+  const glassInst = new THREE.InstancedMesh(recessGeom, accGlassMat, rectPlacements.length);
 
   rectPlacements.forEach((p, i) => {
     const sx = p.w / 0.92;
@@ -150,10 +163,13 @@ function buildRecessedWindowsAndPortholes(mats, windowGlassMat) {
   glassInst.instanceMatrix.needsUpdate = true;
   group.add(framesInst, browsInst, glassInst);
 
-  // Round portholes (rim + 8 bolt heads via InstancedMesh)
   if (portholePlacements.length > 0) {
     const rimGeom = new THREE.TorusGeometry(0.22, 0.032, 10, 20);
     const rims = new THREE.InstancedMesh(rimGeom, mats.darkSteel, portholePlacements.length);
+    const discGeom = new THREE.CylinderGeometry(0.2, 0.2, 0.03, 18);
+    discGeom.rotateX(Math.PI / 2);
+    const discs = new THREE.InstancedMesh(discGeom, accGlassMat, portholePlacements.length);
+
     const boltGeom = new THREE.CylinderGeometry(0.015, 0.015, 0.04, 6);
     boltGeom.rotateX(Math.PI / 2);
     const bolts = new THREE.InstancedMesh(boltGeom, mats.darkSteel, portholePlacements.length * 8);
@@ -165,6 +181,7 @@ function buildRecessedWindowsAndPortholes(mats, windowGlassMat) {
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       rims.setMatrixAt(i, dummy.matrix);
+      discs.setMatrixAt(i, dummy.matrix);
 
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2;
@@ -175,42 +192,27 @@ function buildRecessedWindowsAndPortholes(mats, windowGlassMat) {
         bolts.setMatrixAt(bIdx++, dummy.matrix);
       }
     });
-    // Claude fix: portholes had no glass (only a rim)
-    const discGeom = new THREE.CircleGeometry(0.205, 20);
-    discGeom.translate(0, 0, 0.01);
-    const discs = new THREE.InstancedMesh(discGeom, windowGlassMat, portholePlacements.length);
-    portholePlacements.forEach((p, i) => {
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(0, p.rotY, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      discs.setMatrixAt(i, dummy.matrix);
-    });
-    discs.instanceMatrix.needsUpdate = true;
-    group.add(discs);
     rims.instanceMatrix.needsUpdate = true;
+    discs.instanceMatrix.needsUpdate = true;
     bolts.instanceMatrix.needsUpdate = true;
-    group.add(rims, bolts);
+    group.add(rims, discs, bolts);
   }
 
   return group;
 }
 
-/**
- * Horizontal deck-level weld seams, vertical seams (~2.4 m), vertical stiffeners,
- * rounded corner fillets (~0.25 m GUESS), deck-edge drip rails, and scupper pipes.
- */
 function buildSeamsStiffenersCornersAndGutters(mats) {
   const group = new THREE.Group();
   group.name = 'accSeamsAndStiffeners';
 
   const seamParts = [];
-  const vSeamParts = []; // Claude: vertical seams on the red walls, own material
+  const darkRedSeamMat = mats.hullRed.clone();
+  darkRedSeamMat.color.multiplyScalar(0.62);
+  const darkRedParts = [];
   const stiffParts = [];
   const gutterParts = [];
   const cornerR = 0.25; // GUESS
 
-  // Horizontal seams & drip rails on A/B & C tiers
   for (const side of [-1, 1]) {
     for (const ySeam of [7.6, 10.4, 13.2]) {
       const pts = [];
@@ -226,23 +228,22 @@ function buildSeamsStiffenersCornersAndGutters(mats) {
       gutterParts.push(prepForMerge(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gutterPts), 24, 0.032, 6, false)));
     }
 
-    // Vertical seams (~2.4 m) & rounded corner fillets at z = -8.0
+    // Vertical seams stop at y = 10.4
     for (let z = -10.4; z >= -36.8; z -= 2.4) {
       const x = side * (getDeckHalfBeam(z) + 0.022);
       const y0 = getDeckY(z) + HULL_DIMS.foreBulwarkH;
-      // Claude fix: stop at the top of the red wall (10.4). Above it the white C tier is
-      // set in by 0.8 m, so a seam up to 13.2 stood in the air outside it.
-      const y1 = Math.min(10.4, z >= -29.4 ? 13.2 : getDeckY(z) + 5.6);
-      const seam = new THREE.BoxGeometry(0.025, Math.max(1.0, y1 - y0), 0.03);
-      seam.translate(x, (y0 + y1) * 0.5, z);
-      vSeamParts.push(prepForMerge(seam));
+      const y1 = Math.min(10.4, getDeckY(z) + 5.6);
+      if (y1 > y0) {
+        const seam = new THREE.BoxGeometry(0.025, y1 - y0, 0.03);
+        seam.translate(x, (y0 + y1) * 0.5, z);
+        darkRedParts.push(prepForMerge(seam));
+      }
     }
 
     const cornerFillet = new THREE.CylinderGeometry(cornerR, cornerR, 5.6, 12, 1, true);
     cornerFillet.translate(side * (getDeckHalfBeam(-8.0) - cornerR * 0.4), 10.4, -8.0);
     stiffParts.push(prepForMerge(cornerFillet));
 
-    // Small scupper pipes along cargo deckhouse & B-deck edge
     for (let z = -2.2; z >= -7.6; z -= 1.8) {
       const scupper = new THREE.CylinderGeometry(0.035, 0.035, 0.45, 8);
       scupper.translate(side * (getDeckHalfBeam(z) + 0.14), 7.35, z);
@@ -250,109 +251,412 @@ function buildSeamsStiffenersCornersAndGutters(mats) {
     }
   }
 
-  // Vertical stiffeners on aft bulkheads (z = -7.85 & deckhouse z = -1.45)
-  for (const x of [-5.6, -3.8, -1.6, 1.6, 3.8, 5.6]) {
+  for (const x of [-5.6, -4.4, 4.4, 5.6]) {
     const st = new THREE.BoxGeometry(0.09, 5.4, 0.12);
     st.translate(x, 10.4, -7.85);
     stiffParts.push(prepForMerge(st));
   }
-  for (const x of [-4.5, -2.2, 0.0, 2.2, 4.5]) {
+  for (const x of [-4.5, -2.2, 2.2, 4.5]) {
     const st = new THREE.BoxGeometry(0.08, 4.4, 0.1);
     st.translate(x, 5.3, -1.45);
     stiffParts.push(prepForMerge(st));
   }
 
-  // Claude fix: white seam lines on red walls looked like drawing lines. Real weld
-  // seams are painted over: deck-level seams dark, vertical seams slightly darker red.
   group.add(new THREE.Mesh(mergeGeometries(seamParts, false), mats.darkSteel));
-  const seamRed = mats.hullRed.clone();
-  seamRed.color.multiplyScalar(0.8);
-  group.add(new THREE.Mesh(mergeGeometries(vSeamParts, false), seamRed));
+  group.add(new THREE.Mesh(mergeGeometries(darkRedParts, false), darkRedSeamMat));
   group.add(new THREE.Mesh(mergeGeometries(stiffParts, false), mats.darkSteel));
   group.add(new THREE.Mesh(mergeGeometries(gutterParts, false), mats.darkSteel));
 
   return group;
 }
 
-/**
- * Cable trays with ~1 m brackets, red fire main, grey service pipes, and junction boxes
- * routed along the aft walls.
- */
 function buildCableTraysAndPipes(mats) {
   const group = new THREE.Group();
   group.name = 'accCableTraysAndPipes';
 
   const fireMat = mats.hullRed.clone();
-  const serviceMat = mats.darkSteel;
-
   const fireParts = [];
   const svcParts = [];
   const bracketParts = [];
 
   const zWall = -7.68;
-  // Claude fix: at 8.2 / 11.0 the pipes ran at waist height straight across the doors
-  // and looked like hand rails. Real service runs go high, just under the deck above.
   for (const yPipe of [9.72, 12.52]) {
-    const firePipe = new THREE.CylinderGeometry(0.045, 0.045, 11.2, 8);
+    const firePipe = new THREE.CylinderGeometry(0.042, 0.042, 10.8, 8);
     firePipe.rotateZ(Math.PI / 2);
     firePipe.translate(0, yPipe, zWall);
     fireParts.push(prepForMerge(firePipe));
 
-    const svcPipe = new THREE.CylinderGeometry(0.038, 0.038, 11.2, 8);
+    const svcPipe = new THREE.CylinderGeometry(0.035, 0.035, 10.8, 8);
     svcPipe.rotateZ(Math.PI / 2);
-    svcPipe.translate(0, yPipe + 0.18, zWall - 0.04);
+    svcPipe.translate(0, yPipe + 0.15, zWall - 0.04);
     svcParts.push(prepForMerge(svcPipe));
 
-    // Cable tray
-    const tray = new THREE.BoxGeometry(11.2, 0.07, 0.28);
-    tray.translate(0, yPipe + 0.44, zWall - 0.08);
+    const tray = new THREE.BoxGeometry(10.8, 0.06, 0.24);
+    tray.translate(0, yPipe + 0.34, zWall - 0.08);
     svcParts.push(prepForMerge(tray));
 
-    // Brackets every ~1.0 m
-    for (let x = -5.2; x <= 5.2; x += 1.04) {
-      const br = new THREE.BoxGeometry(0.05, 0.62, 0.34);
-      br.translate(x, yPipe + 0.18, zWall - 0.04);
+    for (let x = -5.0; x <= 5.0; x += 1.04) {
+      const br = new THREE.BoxGeometry(0.05, 0.46, 0.3);
+      br.translate(x, yPipe + 0.12, zWall - 0.04);
       bracketParts.push(prepForMerge(br));
     }
   }
 
-  // Junction boxes
+  // Junction boxes at 9.25 and 12.05 (clear of door leaf tops < 9.55 and < 12.35)
   for (const [x, y] of [
-    [-3.4, 9.25],
-    [3.4, 9.25],
-    [-2.1, 12.05],
-    [2.1, 12.05],
+    [-4.8, 9.25],
+    [4.8, 9.25],
+    [-4.6, 12.05],
+    [4.6, 12.05],
   ]) {
-    const box = new THREE.BoxGeometry(0.36, 0.42, 0.18);
+    const box = new THREE.BoxGeometry(0.32, 0.34, 0.16);
     box.translate(x, y, zWall - 0.06);
     bracketParts.push(prepForMerge(box));
   }
 
   group.add(new THREE.Mesh(mergeGeometries(fireParts, false), fireMat));
-  group.add(new THREE.Mesh(mergeGeometries(svcParts, false), serviceMat));
+  group.add(new THREE.Mesh(mergeGeometries(svcParts, false), mats.darkSteel));
   group.add(new THREE.Mesh(mergeGeometries(bracketParts, false), mats.superstructureWhite));
 
   return group;
 }
 
+function buildWatertightDoor(mats, accGlassMat, { x, yBottom, z, height, face = 'aft' }) {
+  const g = new THREE.Group();
+  const w = 0.94;
+  const coamingH = 0.3;
+  const leafH = height - coamingH;
+
+  const coaming = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, coamingH, 0.18), mats.darkSteel);
+  coaming.position.set(0, coamingH * 0.5, 0.04);
+  g.add(coaming);
+
+  const frame = new THREE.Mesh(makeFrameGeometry(w + 0.1, leafH + 0.06, 0.05, 0.12, 0.02), mats.darkSteel);
+  frame.position.set(0, coamingH + leafH * 0.5, 0.05);
+  g.add(frame);
+
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, leafH, 0.08), mats.superstructureWhite);
+  leaf.position.set(0, coamingH + leafH * 0.5, 0.05);
+  g.add(leaf);
+
+  const port = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.1), accGlassMat);
+  port.position.set(0, coamingH + leafH * 0.68, 0.06);
+  g.add(port);
+
+  // 3 hinges on left edge + 6 dog handles around perimeter
+  for (const hy of [0.22, 0.52, 0.82]) {
+    const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.12), mats.darkSteel);
+    hinge.position.set(-w * 0.5 - 0.02, coamingH + leafH * hy, 0.08);
+    g.add(hinge);
+  }
+  for (const [dx, dy] of [
+    [0.44, 0.25], [0.44, 0.52], [0.44, 0.78],
+    [-0.44, 0.25], [-0.44, 0.52], [-0.44, 0.78],
+  ]) {
+    const dog = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.13), mats.safetyYellow);
+    dog.position.set(dx, coamingH + leafH * dy, 0.09);
+    g.add(dog);
+  }
+
+  g.position.set(x, yBottom, z);
+  if (face === 'aft') g.rotation.y = Math.PI;
+  return g;
+}
+
+// Claude rewrite: Gemini's stair towers ran forward from z -0.9 to -7.7 at x ±6.45,
+// i.e. straight THROUGH the deckhouse (which fills z -8.0 to -1.5 up to y 7.6) and
+// the rescue-boat recess, and the hand rails were tilted the wrong way so they stuck
+// out as loose bars. New layout, all flights run athwartships (along x) against a wall:
+//   1) cargo deck (2.07) -> landing (4.8) -> deckhouse top (7.6), on the deckhouse
+//      aft face (z -1.4 .. -0.4), climbing from the ship's side towards the centre;
+//   2) deckhouse top (7.6) -> B-deck aft balcony (10.4), against the accommodation aft
+//      wall (z -7.4 .. -6.4, clear of the pipe runs), climbing inboard;
+//   3) the balcony runs across the aft face so the C-deck door can be reached.
+// The bridge (13.2) is reached by the inside stair, as on real PSVs: an outside stair
+// would stand in front of the aft DP windows.
+function buildStairTowerSide(side, mats) {
+  const g = new THREE.Group();
+  g.name = side < 0 ? 'stairsPort' : 'stairsStbd';
+  const W = 1.0;            // flight width
+  const treadParts = [];
+  const steelParts = [];    // stringers + landings
+  const railParts = [];     // hand rails + stanchions
+  const kickParts = [];
+  const up = new THREE.Vector3(0, 1, 0);
+
+  function tube(a, b, r) {
+    const d = new THREE.Vector3().subVectors(b, a);
+    const geo = new THREE.CylinderGeometry(r, r, d.length(), 6);
+    geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize()));
+    const m = a.clone().add(b).multiplyScalar(0.5);
+    geo.translate(m.x, m.y, m.z);
+    return prepForMerge(geo);
+  }
+  function box(w, h, d, x, y, z) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    geo.translate(x, y, z);
+    return prepForMerge(geo);
+  }
+
+  // One straight flight from (x0, y0) to (x1, y1), centred at z = zc, running along x.
+  function flight(x0, y0, x1, y1, zc) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const n = Math.round(dy / 0.22);              // ~0.22 m rise per step
+    for (let s = 1; s < n; s++) {
+      const t = s / n;
+      treadParts.push(box(Math.abs(dx) / n + 0.05, 0.04, W - 0.06, x0 + dx * t, y0 + dy * t, zc));
+    }
+    for (const sz of [-W / 2, W / 2]) {
+      const z = zc + sz;
+      // stringer: flat bar along the slope
+      steelParts.push(tube(new THREE.Vector3(x0, y0, z), new THREE.Vector3(x1, y1, z), 0.05));
+      // top rail 1.0 m and mid rail 0.5 m above the stringer, with 3 stanchions
+      for (const h of [0.5, 1.0]) {
+        railParts.push(tube(new THREE.Vector3(x0, y0 + h, z), new THREE.Vector3(x1, y1 + h, z), 0.022));
+      }
+      for (const t of [0.05, 0.5, 0.95]) {
+        const x = x0 + dx * t, y = y0 + dy * t;
+        railParts.push(tube(new THREE.Vector3(x, y, z), new THREE.Vector3(x, y + 1.0, z), 0.022));
+      }
+    }
+  }
+
+  // Landing platform with grating, kick plates and a rail on its open sides.
+  function landing(xa, xb, y, za, zb, openSides) {
+    const cx = (xa + xb) / 2, cz = (za + zb) / 2, lx = Math.abs(xb - xa), lz = Math.abs(zb - za);
+    steelParts.push(box(lx, 0.08, lz, cx, y - 0.04, cz));
+    for (const e of openSides) {
+      let a, b;
+      if (e === 'aft')  { a = new THREE.Vector3(xa, y, Math.max(za, zb)); b = new THREE.Vector3(xb, y, Math.max(za, zb)); }
+      if (e === 'fwd')  { a = new THREE.Vector3(xa, y, Math.min(za, zb)); b = new THREE.Vector3(xb, y, Math.min(za, zb)); }
+      if (e === 'out')  { const x = side < 0 ? Math.min(xa, xb) : Math.max(xa, xb); a = new THREE.Vector3(x, y, za); b = new THREE.Vector3(x, y, zb); }
+      for (const h of [0.5, 1.0]) railParts.push(tube(a.clone().setY(y + h), b.clone().setY(y + h), 0.022));
+      for (const p of [a, b]) railParts.push(tube(p, p.clone().setY(y + 1.0), 0.022));
+      const len = a.distanceTo(b);
+      const kick = new THREE.BoxGeometry(e === 'out' ? 0.02 : len, 0.12, e === 'out' ? len : 0.02);
+      kick.translate((a.x + b.x) / 2, y + 0.06, (a.z + b.z) / 2);
+      kickParts.push(prepForMerge(kick));
+    }
+  }
+
+  const S = side;
+  // 1) cargo deck -> landing -> deckhouse top, on the deckhouse aft face
+  const zA = -0.9;
+  flight(S * 8.2, 2.07, S * 5.6, 4.8, zA);
+  landing(S * 5.6, S * 4.5, 4.8, zA - W / 2, zA + W / 2, ['aft']);
+  flight(S * 4.5, 4.8, S * 1.9, 7.6, zA);
+  landing(S * 1.9, S * 0.8, 7.6, zA - W / 2, -1.5, ['aft', 'out']);
+
+  // 2) deckhouse top -> B-deck aft balcony, against the accommodation aft wall
+  const zB = -6.9;
+  flight(S * 8.2, 7.6, S * 5.6, 10.4, zB);
+
+  kickParts.length || kickParts.push(prepForMerge(new THREE.BoxGeometry(0.001, 0.001, 0.001)));
+  g.add(new THREE.Mesh(mergeGeometries(steelParts, false), mats.darkSteel));
+  g.add(new THREE.Mesh(mergeGeometries(treadParts, false), mats.darkSteel));
+  g.add(new THREE.Mesh(mergeGeometries(railParts, false), mats.superstructureWhite));
+  g.add(new THREE.Mesh(mergeGeometries(kickParts, false), mats.safetyYellow));
+  return g;
+}
+
+// Claude: B-deck aft balcony at y 10.4 joining both stair tops and the C-deck door.
+function buildAftBalcony(mats) {
+  const g = new THREE.Group();
+  g.name = 'aftBalcony';
+  const za = -7.95, zb = -6.4, y = 10.4, xa = -5.6, xb = 5.6;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, 0.1, zb - za), mats.darkSteel);
+  deck.position.set(0, y - 0.05, (za + zb) / 2);
+  g.add(deck);
+  const parts = [];
+  const rail = (x0, z0, x1, z1) => {
+    for (const h of [0.5, 1.0]) {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const geo = new THREE.CylinderGeometry(0.022, 0.022, len, 6);
+      geo.rotateZ(Math.PI / 2);
+      geo.rotateY(-Math.atan2(z1 - z0, x1 - x0));
+      geo.translate((x0 + x1) / 2, y + h, (z0 + z1) / 2);
+      parts.push(prepForMerge(geo));
+    }
+  };
+  rail(xa, zb, xb, zb);
+  for (let x = xa; x <= xb + 0.01; x += 1.4) {
+    const st = new THREE.CylinderGeometry(0.022, 0.022, 1.0, 6);
+    st.translate(x, y + 0.5, zb);
+    parts.push(prepForMerge(st));
+  }
+  const kick = new THREE.BoxGeometry(xb - xa, 0.12, 0.02);
+  kick.translate(0, y + 0.06, zb);
+  g.add(new THREE.Mesh(kick, mats.safetyYellow));
+  // light brackets under the balcony so it does not float
+  for (const x of [-4.2, -1.4, 1.4, 4.2]) {
+    const br = new THREE.BoxGeometry(0.08, 0.5, 1.4);
+    br.translate(x, y - 0.35, (za + zb) / 2);
+    parts.push(prepForMerge(br));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(parts, false), mats.superstructureWhite));
+  return g;
+}
+
+function buildLifebuoysFireAndLights(superstructureGroup, mats) {
+  const g = new THREE.Group();
+  g.name = 'accAftSafetyAndLights';
+
+  // Lifebuoys (with white bands + 2 light/smoke canisters)
+  const buoyCoords = [
+    [-1.6, 4.6, -1.35, true],
+    [1.6, 4.6, -1.35, false],
+    [-1.5, 8.6, -7.65, true],
+    [1.5, 11.4, -7.65, false],
+  ];
+  buoyCoords.forEach(([x, y, z, hasCanister]) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.1, 10, 18), mats.rescueOrange);
+    ring.position.set(x, y, z);
+    g.add(ring);
+    if (hasCanister) {
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.42, 8), mats.superstructureWhite);
+      cyl.position.set(x + 0.36, y + 0.18, z + 0.06);
+      g.add(cyl);
+    }
+  });
+
+  // Fire hose boxes, hydrants & extinguishers
+  const fireParts = [];
+  for (const [x, y, z] of [
+    [-4.8, 3.6, -1.4],
+    [4.8, 3.6, -1.4],
+    [-5.2, 8.4, -7.65],
+    [5.2, 11.2, -7.65],
+  ]) {
+    const box = new THREE.BoxGeometry(0.55, 0.72, 0.26);
+    box.translate(x, y, z);
+    fireParts.push(prepForMerge(box));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(fireParts, false), mats.hullRed));
+
+  // Caged bulkhead lamps by doors + CCTV + loudspeaker
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: 0xffd166,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
+  for (const [x, y, z] of [
+    [-1.2, 9.25, -7.62],
+    [1.2, 9.25, -7.62],
+    [-1.0, 12.05, -7.62],
+  ]) {
+    const cage = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.24, 8), lampMat);
+    cage.position.set(x, y, z);
+    g.add(cage);
+  }
+
+  const cctv = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.32), mats.superstructureWhite);
+  cctv.position.set(-4.0, 12.9, -7.62);
+  const speaker = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 12).rotateX(Math.PI / 2), mats.superstructureWhite);
+  speaker.position.set(4.0, 12.9, -7.62);
+  g.add(cctv, speaker);
+
+  // Floodlights at 'floodlightPort' / 'floodlightStbd' markers
+  for (const markerName of ['floodlightPort', 'floodlightStbd']) {
+    const marker = superstructureGroup.getObjectByName(markerName);
+    if (!marker) continue;
+    const fl = new THREE.Group();
+    fl.position.copy(marker.position);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 0.32), mats.superstructureWhite);
+    housing.rotation.x = 0.55; // angled down toward cargo deck
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.05), lampMat);
+    lens.position.set(0, -0.1, 0.15);
+    lens.rotation.x = 0.55;
+    fl.add(housing, lens);
+    g.add(fl);
+  }
+
+  // IMO-style CanvasTexture signs
+  const musterTex = createImoSignTexture('MUSTER STATION', '#0f766e', '#ffffff');
+  const exitTex = createImoSignTexture('EMERGENCY EXIT', '#b91c1c', '#ffffff');
+  const signMat = new THREE.MeshStandardMaterial({ map: musterTex, roughness: 0.4 });
+  const exitMat = new THREE.MeshStandardMaterial({ map: exitTex, roughness: 0.4 });
+
+  const musterSign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.42), signMat);
+  musterSign.position.set(-2.3, 9.52, -7.62);
+  musterSign.rotation.y = Math.PI;
+  const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.42), exitMat);
+  exitSign.position.set(2.3, 12.32, -7.62);
+  exitSign.rotation.y = Math.PI;
+  g.add(musterSign, exitSign);
+
+  return g;
+}
+
+function buildVentsAndCondensers(mats) {
+  const g = new THREE.Group();
+  g.name = 'accVentsAndCondensers';
+
+  const parts = [];
+  // Louvred vent boxes on aft walls
+  for (const [x, y, z] of [
+    [-5.8, 8.9, -7.66],
+    [5.8, 8.9, -7.66],
+    [-5.5, 11.7, -7.66],
+    [5.5, 11.7, -7.66],
+  ]) {
+    const lv = new THREE.BoxGeometry(0.72, 0.68, 0.16);
+    lv.translate(x, y, z);
+    parts.push(prepForMerge(lv));
+  }
+
+  // Mushroom & gooseneck vents on deckhouse roof (y = 7.69)
+  for (const [x, z] of [
+    [-3.2, -3.5],
+    [3.2, -3.5],
+    [-2.4, -6.5],
+  ]) {
+    const stem = new THREE.CylinderGeometry(0.11, 0.11, 0.55, 8);
+    stem.translate(x, 7.96, z);
+    const cap = new THREE.CylinderGeometry(0.32, 0.36, 0.14, 12);
+    cap.translate(x, 8.28, z);
+    parts.push(prepForMerge(stem), prepForMerge(cap));
+  }
+
+  // Two A/C condenser units with fan grilles
+  for (const sx of [-3.6, 3.6]) {
+    const unit = new THREE.BoxGeometry(1.25, 0.95, 0.92);
+    unit.translate(sx, 8.16, -5.8);
+    parts.push(prepForMerge(unit));
+  }
+
+  g.add(new THREE.Mesh(mergeGeometries(parts, false), mats.superstructureWhite));
+  return g;
+}
+
 /**
- * Adds Reply 2 wall, window, seam, stiffener, gutter, and pipe details onto `superstructureGroup`.
+ * Adds Reply 2 + Reply 3 accommodation details onto `superstructureGroup`.
  */
 export function addAccommodationDetails(superstructureGroup) {
   const mats = createShipMaterials();
-  // Claude fix: the bridge glass is almost clear (so cameras see out), but on the
-  // accommodation that made every window show the red wall behind it. Cabins get
-  // their own dark, opaque, slightly glossy glass.
-  const windowGlassMat = new THREE.MeshStandardMaterial({
-    name: 'accWindowGlass', color: 0x1a2630, metalness: 0.55, roughness: 0.18,
-  });
+  const accGlassMat = getOrCreateAccWindowGlassMat(superstructureGroup);
 
   const details = new THREE.Group();
-  details.name = 'accommodationDetailsReply2';
+  details.name = 'accommodationDetails';
 
-  details.add(buildRecessedWindowsAndPortholes(mats, windowGlassMat));
+  // Reply 2
+  details.add(buildRecessedWindowsAndPortholes(mats, accGlassMat));
   details.add(buildSeamsStiffenersCornersAndGutters(mats));
   details.add(buildCableTraysAndPipes(mats));
+
+  // Reply 3: Watertight doors (leaf tops strictly below 9.55 and 12.35)
+  details.add(buildWatertightDoor(mats, accGlassMat, { x: 0.0, yBottom: 7.6, z: -7.68, height: 1.92 }));
+  details.add(buildWatertightDoor(mats, accGlassMat, { x: -1.4, yBottom: 10.4, z: -7.68, height: 1.92 }));
+  details.add(buildWatertightDoor(mats, accGlassMat, { x: 1.4, yBottom: 2.0, z: -1.36, height: 1.98 }));
+
+  // External stair towers on both aft flanks
+  details.add(buildStairTowerSide(-1, mats));
+  details.add(buildStairTowerSide(1, mats));
+  details.add(buildAftBalcony(mats)); // Claude
+
+  // Safety gear, lights, signage, vents & A/C condensers
+  details.add(buildLifebuoysFireAndLights(superstructureGroup, mats));
+  details.add(buildVentsAndCondensers(mats));
 
   superstructureGroup.add(details);
   return details;

@@ -4,14 +4,12 @@ import { createBridge } from './bridge.js';
 import { addAccommodationDetails } from './accommodationDetails.js';
 
 /**
- * Creates the 'superstructure' group with Reply 1 shape fixes and aft floodlight markers.
+ * Creates the 'superstructure' group with accommodation, deckhouse,
+ * wheelhouse/bridge, floodlight markers, and accommodation/aft details.
  */
 export function createSuperstructure() {
   const group = new THREE.Group();
   group.name = 'superstructure';
-
-  group.add(createAccommodation());
-  group.add(createBridge());
 
   const floodlightPort = new THREE.Object3D();
   floodlightPort.name = 'floodlightPort';
@@ -23,7 +21,9 @@ export function createSuperstructure() {
   floodlightStbd.position.set(5.8, 13.0, -8.2);
   group.add(floodlightStbd);
 
-  addAccommodationDetails(group); // Claude: wire Reply 2 details
+  group.add(createAccommodation());
+  group.add(createBridge());
+  addAccommodationDetails(group);
 
   return group;
 }
