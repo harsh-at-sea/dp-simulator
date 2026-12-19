@@ -46,7 +46,7 @@ export function createHelpOverlay() {
             <tr><td><b>Esc</b></td><td>Close Help or the Weather pop-up</td></tr>
           </table>
           <p class="help-dim">A USB game controller also works as the joystick (left stick + right stick sideways).
-            Old test keys (0-8, L, T, K, P, H, V, R) work only with <code>ui.debugKeys: true</code> in config.js.</p>
+            Old test keys (0-8, L, T, K, V, R) work only with <code>ui.debugKeys: true</code> in config.js.</p>
           <p class="help-dim help-fps"></p>
         </div>
       </div>

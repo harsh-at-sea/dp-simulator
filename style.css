@@ -18,30 +18,6 @@ html, body {
   right: var(--console-w);
 }
 
-/* ---------- HUD (top-left) ---------- */
-#hud {
-  position: fixed;
-  top: 12px;
-  left: 12px;
-  padding: 10px 14px;
-  min-width: 190px;
-  background: rgba(5, 15, 25, 0.72);
-  border: 1px solid rgba(120, 200, 255, 0.35);
-  border-radius: 6px;
-  color: #cfe9ff;
-  font-size: 14px;
-  line-height: 1.55;
-  pointer-events: none;   /* clicks go through to the 3D view */
-  user-select: none;
-}
-
-#hud .row   { display: flex; justify-content: space-between; gap: 18px; }
-#hud .label { color: #7fa9c9; }
-#hud .value { color: #ffffff; font-weight: bold; }
-#hud .title { color: #8fd3ff; font-weight: bold; margin-bottom: 4px; letter-spacing: 1px; }
-#hud .sep   { border-top: 1px solid rgba(120, 200, 255, 0.25); margin: 4px 0; }
-
-
 /* ---------- Load error box ---------- */
 #error {
   position: fixed;
@@ -87,35 +63,6 @@ html, body {
   white-space: nowrap;
 }
 #labels .label-tag.thruster { border-color: rgba(255, 200, 80, 0.8); color: #ffe7a8; }
-
-/* ---------- Thruster load bars (key P) ---------- */
-#thrusterBars {
-  position: fixed;
-  top: 12px;
-  right: calc(var(--console-w) + 12px);
-  width: 250px;
-  padding: 10px 12px;
-  background: rgba(5, 15, 25, 0.8);
-  border: 1px solid rgba(255, 200, 80, 0.45);
-  border-radius: 6px;
-  color: #cfe9ff;
-  font-size: 12px;
-  pointer-events: none;
-}
-#thrusterBars .tb-title { color: #ffd34d; font-weight: bold; margin-bottom: 4px; letter-spacing: 1px; }
-#thrusterBars .tb-row   { padding: 5px 0; border-top: 1px solid rgba(120, 200, 255, 0.2); }
-#thrusterBars .tb-head  { display: flex; gap: 8px; }
-#thrusterBars .tb-name  { color: #ffe7a8; font-weight: bold; }
-#thrusterBars .tb-bus   { color: #7fa9c9; }
-#thrusterBars .tb-val   { margin-left: auto; color: #fff; }
-#thrusterBars .tb-bar   { position: relative; height: 8px; margin: 3px 0; background: rgba(120, 200, 255, 0.15); border-radius: 2px; }
-#thrusterBars .tb-fill  { height: 100%; width: 0; background: #4fc3f7; border-radius: 2px; }
-#thrusterBars .tb-fill.high { background: #ffb74d; }
-#thrusterBars .tb-cmd   { position: absolute; top: -2px; width: 2px; height: 12px; background: #fff; }
-#thrusterBars .tb-sub   { color: #9fc4de; font-size: 11px; white-space: pre; }
-#thrusterBars .failed .tb-name, #thrusterBars .failed .tb-sub { color: #ff6b6b; }
-#thrusterBars .tb-alloc { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(120, 200, 255, 0.35); color: #cfe9ff; font-size: 11px; }
-#thrusterBars .tb-alloc .short { color: #ffb74d; }
 
 /* ---------- Weather panel (key W) ---------- */
 #weatherPanel {

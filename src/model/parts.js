@@ -9,6 +9,40 @@
 
 import * as THREE from 'three';
 
+// Dirt streaks for white paint (Level 12 polish): rain washes soot and rust
+// down the accommodation walls, darker near the top edge of each panel.
+// The canvas top is the top of the wall. superstructure.js sets the repeat.
+let GRIME = null;
+export function grimeTexture() {
+  if (GRIME) return GRIME;
+  const S = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+  let seed = 11;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 70; i++) {                       // streaks hanging from the top edge
+    const x = rand() * S, len = 30 + rand() * 150, w = 2 + rand() * 6;
+    const gr = g.createLinearGradient(0, 0, 0, len);
+    const rust = rand() < 0.25;
+    gr.addColorStop(0, rust ? 'rgba(130,75,40,0.3)' : 'rgba(60,60,60,0.24)');
+    gr.addColorStop(1, 'rgba(60,60,60,0)');
+    g.fillStyle = gr; g.fillRect(x, 0, w, len);
+  }
+  const top = g.createLinearGradient(0, 0, 0, 24);     // soot along the top edge
+  top.addColorStop(0, 'rgba(50,50,50,0.18)'); top.addColorStop(1, 'rgba(50,50,50,0)');
+  g.fillStyle = top; g.fillRect(0, 0, S, 24);
+  for (let i = 0; i < 400; i++) {                      // fine speckle
+    g.fillStyle = `rgba(0,0,0,${rand() * 0.06})`;
+    g.fillRect(rand() * S, rand() * S, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  GRIME = t;
+  return t;
+}
+
 // ---------- Materials (one shared set) ----------
 let MATS = null;
 export function materials() {

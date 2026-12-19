@@ -45,9 +45,7 @@ import { createSeabed } from './scene/seabed.js';
 import { createPropWash } from './scene/propWash.js';
 import { createTrail } from './scene/trail.js';
 import { createVesselPhysics } from './sim/physics.js';
-import { createHud } from './ui/hud.js';
 import { createLabels, findLabelled } from './ui/labels.js';
-import { createThrusterBars } from './ui/thrusterBars.js';
 import { createThrusterModel } from './sim/thrusterModel.js';
 import { createAllocator } from './sim/allocation.js';
 import { createEnvironment } from './sim/environment.js';
@@ -66,6 +64,8 @@ import { createDisturbance } from './sim/disturbance.js';
 import { createAtmosphere } from './scene/atmosphere.js';
 import { createRain } from './scene/rain.js';
 import { createSpray } from './scene/spray.js';
+import { createDeckWater } from './scene/deckWater.js';
+import { createLightning } from './scene/lightning.js';
 import { createShipLights } from './scene/shipLights.js';
 import { createPlatformLights } from './scene/platformLights.js';
 import { createGraphics } from './scene/graphics.js';
@@ -105,9 +105,6 @@ const setpointMarker = createSetpointMarker(scene);  // DP setpoint ring on the 
 const cams = createCameraRig(renderer.domElement);
 handleResize(renderer, cams.resize);
 
-const hudBox = document.getElementById('hud');
-const hud = createHud(hudBox);
-hudBox.hidden = !CONFIG.hudVisible;                  // old debug HUD, key H
 
 // Labels (key L): every named DP part + thruster position, and the Fanbeam target
 const labels = createLabels(document.getElementById('labels'), [...findLabelled(vesselMesh), fanbeamTarget]);
@@ -129,8 +126,6 @@ const sensorPanel = createSensorPanel(document.getElementById('sensorPanel'), se
 // DP controller + panel (Level 9)
 const dp = createDpController();
 
-// Thruster load bars (key P)
-const thrusterBars = createThrusterBars(document.getElementById('thrusterBars'), thrusterModel, allocator);
 
 // ---------- Keys ----------
 // Normal keys: W A S D / arrows + Q E (joystick, in joystick.js), C next view, ? help, Esc close.
@@ -144,10 +139,8 @@ window.addEventListener('keydown', (e) => {
   if (!CONFIG.ui.debugKeys) return;
   if (k === 'l') labels.toggle();                        // labels on/off
   if (k === 't') vesselMesh.userData.toggleTautWire();   // lower / raise the taut wire weight
-  if (k === 'p') thrusterBars.toggle();                  // old thruster load bars on/off
   if (k === 'v') weatherPopup.toggle();                  // weather pop-up
   if (k === 'k') sensorPanel.toggle();                   // sensor debug panel (true vs estimate) on/off
-  if (k === 'h') hudBox.hidden = !hudBox.hidden;         // old debug HUD on/off
   if (k === 'r') resetAll();                             // put the ship back at the start
 });
 const targetWorld = new THREE.Vector3();
@@ -273,7 +266,6 @@ function frame(now) {
   renderer.render(scene, cams.camera);
 
   labels.update(cams.camera);
-  thrusterBars.update();
   weatherPanel.update();
   if (sensorPanelBox.offsetParent) sensorPanel.update(ship);   // true vs estimated, only while it is on screen
   opConsole.update(frameTime, simTime);
@@ -285,7 +277,6 @@ function frame(now) {
   demo.update(frameTime);
   idle.update(frameTime);
   if (++framesDrawn === 20) startScreen.ready();      // the world is on screen: the start buttons can be used
-  if (!hudBox.hidden) hud.update(frameTime, steps, ship, cams.getViewName(), physics.readout(), env);
 }
 
 requestAnimationFrame(frame);
@@ -363,7 +354,10 @@ const rain = createRain(scene);
 const spray = createSpray(scene, vesselMesh);
 const shipLights = createShipLights(vesselMesh);
 const platformLights = createPlatformLights(platform);
-const graphics = createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams });
+const deckWater = createDeckWater(vesselMesh);      // wet deck, rain splashes, green water
+const lightning = createLightning(scene, skyParts, renderer, sea);
+cams.attachShip(vesselMesh);                         // so on-board views can roll with the ship
+const graphics = createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning });
 const settings = createSettingsPopup(graphics, () => fps);
 let timeScale = 1, framesDrawn = 0;
 
@@ -382,8 +376,11 @@ function updateGraphics(dt) {
   const toward = (ws.windFromDeg + 180) * Math.PI / 180, wv = ws.windKn * 0.5144;
   const windN = wv * Math.cos(toward), windE = wv * Math.sin(toward);
   atmosphere.update(dt);
+  lightning.update(dt, cams.camera, ws.waveHs, underwater.isUnderwater());   // after atmosphere: adds the flash on top
   rain.update(dt, cams.camera, ws.waveHs, windN, windE, underwater.isUnderwater());
   spray.update(dt, (x, z) => env.elevation(x, z, simTime), windN, windE);
+  const R = CONFIG.graphics.rain, rainAmount = Math.min(1, Math.max(0, (ws.waveHs - R.startHs) / (R.fullHs - R.startHs)));
+  deckWater.update(dt, rainAmount, (x, z) => env.elevation(x, z, simTime));
   // speed through the water (for the navigation lights): ship velocity minus the current
   const h = ship.headingDeg * Math.PI / 180, w = env.waterVelocity();
   const vN = ship.u * Math.cos(h) - ship.v * Math.sin(h) - w.north, vE = ship.u * Math.sin(h) + ship.v * Math.cos(h) - w.east;
@@ -445,7 +442,7 @@ window.sim = {
   console: opConsole,                                  // e.g. sim.console.setMode('AUTO')
   power, failures, consequence, alarms, events,        // e.g. sim.failures.blackout('B', true)
   setScreenMode, disturbance, visitor,                 // e.g. sim.setScreenMode('OPERATOR')
-  graphics, atmosphere, demo, spray,                   // e.g. sim.graphics.setTime('Night'), sim.demo.start()
+  graphics, atmosphere, demo, spray, deckWater, lightning,                   // e.g. sim.graphics.setTime('Night'), sim.demo.start()
   getTimeScale: () => timeScale,
   fastForward: (seconds) => { for (let i = 0; i < seconds * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); },   // e.g. sim.fastForward(60)
 };

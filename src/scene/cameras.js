@@ -13,12 +13,16 @@
 // Level 12: SMOOTH MOVES — when the view changes, the camera glides from where
 // it was to the new view over 1.2 s (eased), instead of jumping. And an IDLE
 // ORBIT: setAutoRotate(true) makes the Orbit view circle the ship slowly.
+// ROLL WITH SHIP: the views fixed to the ship (Bridge, Aft DP station and the
+// thruster close-ups) can roll and pitch with the hull, like standing on board.
+// They then use the 3D ship's own frame (which already has the wave roll,
+// pitch and heave) instead of the flat position + heading.
 // =============================================================
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CONFIG } from '../config.js';
-import { nedToWorld, shipPointToWorld } from '../utils/coords.js';
+import { nedToWorld, shipPointToWorld, createShipFrame } from '../utils/coords.js';
 
 export const VIEW_NAMES = ['Orbit', 'Bridge', 'Top-down', 'Stern quarter', 'Platform', 'Underwater', 'Aft DP station',
   'Stern thrusters', 'Bow thrusters'];
@@ -71,6 +75,26 @@ export function createCameraRig(domElement) {
     finalPos.copy(camera.position); finalQuat.copy(camera.quaternion);   // the new view starts from here
   }
 
+  // ---------- Roll with the ship ----------
+  let shipFrame = null, rollWithShip = CONFIG.graphics.effects.cameraRoll;
+  const upDir = new THREE.Vector3();
+  function attachShip(vesselRoot) {                   // vesselRoot = the 3D ship (moves with heave / roll / pitch)
+    shipFrame = createShipFrame();
+    vesselRoot.add(shipFrame);
+  }
+  const rolling = () => rollWithShip && shipFrame !== null;
+  // Ship point (forward, starboard, up in metres) -> world, with or without the wave motion
+  function P(ship, f, s, up, out) {
+    if (!rolling()) return shipPointToWorld(ship, f, s, up, out);
+    return shipFrame.localToWorld(out.set(f, s, -up));   // ship frame: z is DOWN
+  }
+  // Point the camera; on board it uses the ship's "up", so the horizon tilts as she rolls
+  function look(target) {
+    if (rolling()) camera.up.copy(upDir.set(0, 0, -1).transformDirection(shipFrame.matrixWorld));
+    else camera.up.set(0, 1, 0);
+    camera.lookAt(target);
+  }
+
   // Call every frame with the ship state { north, east, headingDeg } and the frame time (s)
   function update(ship, dt = 1 / 60) {
     // During a smooth move the camera was drawn part-way: put it back on the real view first
@@ -93,14 +117,14 @@ export function createCameraRig(domElement) {
 
     else if (view === 1) {               // Bridge
       const b = c.bridge;
-      shipPointToWorld(ship, b.forward, b.starboard, b.up, camera.position);
-      camera.lookAt(shipPointToWorld(ship, b.forward + b.lookAhead, 0, b.up - 8, tmpB));
+      P(ship, b.forward, b.starboard, b.up, camera.position);
+      look(P(ship, b.forward + b.lookAhead, 0, b.up - 8, tmpB));
     }
 
     else if (view === 6) {               // Aft DP station: the DPO looks aft over the cargo deck
       const b = c.bridgeAft;
-      shipPointToWorld(ship, b.forward, b.starboard, b.up, camera.position);
-      camera.lookAt(shipPointToWorld(ship, b.lookAtForward, 0, b.lookAtUp, tmpB));
+      P(ship, b.forward, b.starboard, b.up, camera.position);
+      look(P(ship, b.lookAtForward, 0, b.lookAtUp, tmpB));
     }
 
     else if (view === 2) {               // Top-down, North up on screen
@@ -130,8 +154,8 @@ export function createCameraRig(domElement) {
 
     else if (view === 7 || view === 8) { // Thruster close-ups, both fixed to the ship
       const v = view === 7 ? c.sternThrusters : c.bowThrusters;
-      shipPointToWorld(ship, v.forward, v.starboard, v.up, camera.position);
-      camera.lookAt(shipPointToWorld(ship, v.lookForward, v.lookStarboard, v.lookUp, tmpB));
+      P(ship, v.forward, v.starboard, v.up, camera.position);
+      look(P(ship, v.lookForward, v.lookStarboard, v.lookUp, tmpB));
     }
 
     lastShipPos.copy(shipPos);
@@ -161,6 +185,7 @@ export function createCameraRig(domElement) {
   return {
     camera, update, resize, setView, getView: () => view, getViewName: () => VIEW_NAMES[view],
     setSmooth: (on) => { smooth = on; if (!on && move < 1) { move = 1; camera.position.copy(finalPos); camera.quaternion.copy(finalQuat); } },
-    setAutoRotate,
+    setAutoRotate, attachShip,
+    setRollWithShip: (on) => { rollWithShip = on; if (!on) camera.up.set(0, 1, 0); },
   };
 }

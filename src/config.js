@@ -166,6 +166,9 @@ export const CONFIG = {
       smoothCamera: true,      // views glide into each other instead of jumping
       idleOrbit: true,         // Visitor mode: after a minute without input the camera circles the ship
       propWash: true,          // bubbles and wake behind running thrusters (Level 4)
+      greenWater: true,        // big waves wash over the low aft deck, then drain away
+      cameraRoll: true,        // Bridge, Aft DP and thruster views roll and pitch with the ship
+      lightning: true,         // lightning flashes in a storm
     },
     timeOfDay: 'Day',          // 'Day', 'Dusk' or 'Night'
     times: {                   // sun (and moon) for each time of day: elevation, bearing in degrees
@@ -184,6 +187,17 @@ export const CONFIG = {
       boxHeight: 45,           // m
       streakLength: 1.1,       // m, length of one drawn streak
     },
+    lightning: {
+      startHs: 5,              // m, lightning only in storm seas ("North Sea storm" has Hs 6 m)
+      minGapSeconds: 6,        // s, shortest time between strikes ...
+      maxGapSeconds: 20,       // s, ... and longest
+      minDistance: 2500,       // m, strikes land this far from the camera ...
+      maxDistance: 6000,       // m, ... up to this far
+      cloudHeight: 900,        // m, bolt starts at the cloud layer
+      boltWidth: 7,            // m, drawn width of the main bolt (thicker than real so it shows at 4 km)
+      flashFill: 2.5,          // added to the soft sky light during a flash
+      flashExposure: 0.5,      // added to the camera exposure during a flash
+    },
     spray: {
       minRelativeSpeed: 1.6,   // m/s, the bow must be meeting the water at least this fast ...
       maxGapToDeck: 3.5,       // m, ... with the wave crest this close to the forecastle deck
@@ -195,7 +209,7 @@ export const CONFIG = {
   // ---------- Screen and controls (redesign, 19 Dec 2026) ----------
   ui: {
     startMode: 'VISITOR',      // 'VISITOR' (big buttons, full-screen 3D) or 'OPERATOR' (full DP console)
-    debugKeys: false,          // true = old test keys work too: 0-8 cameras, L T K P H V R
+    debugKeys: false,          // true = old test keys work too: 0-8 cameras, L T K V R
     visitorViews: [0, 1, 2, 7],   // camera views offered in Visitor mode (Orbit, Bridge, Top-down, Stern thrusters)
     visitorStormSteps: ['Calm', 'Moderate', 'Rough', 'North Sea storm'],   // "Make it stormy" steps through these
     visitorHeadIntoWeatherEvery: 45,   // s, Visitor mode re-points the bow into the wind this often (like a DPO would)
@@ -276,7 +290,6 @@ export const CONFIG = {
     toleranceKn: 10,           // kN, ... but a shortfall smaller than this is ignored (tiny forces: allocation
     toleranceKnm: 400,         // kN·m  rounds them off), and this for turning (= 20 kN at a 20 m lever)
   },
-  hudVisible: false,           // old debug HUD (key H)
 
   // ---------- Sensor models and reference checks (Level 8) ----------
   // All noise values are 1-sigma (about 2/3 of readings fall inside). GUESSES based on typical equipment.
@@ -382,13 +395,6 @@ export const CONFIG = {
     yawQuadratic: 1.3e11,     // N·m per (rad/s)^2  -> 10,800 kN·m gives about 0.5 deg/s
   },
 
-  // ---------- Debug push keys (Level 5): arrows, Q / E, R ----------
-  // From Level 6 the keys set a DEMAND that goes through thrust allocation (they no longer push the hull).
-  debugPush: {
-    force: 300,               // kN, arrow keys demand this force ahead/astern/port/starboard
-    turnMoment: 10800,        // kN·m, Q / E demand this turning moment (= 300 kN at the 36 m stern lever)
-  },
-
   // ---------- Track trail on the water (Level 5) ----------
   trail: {
     seconds: 120,             // s, length of the trail (last 2 minutes)
@@ -443,8 +449,7 @@ export const CONFIG = {
     foamLengthAt100: 45,      // m, surface wake patch length behind a stern azimuth at 100 %
     foamWidthAt100: 12,       // m
   },
-  thrusterBarsVisible: false, // old thruster load bars (key P); the console Thrusters page replaces them
-  sensorPanelVisible: false,  // DP sensor debug panel (key S) shown when the page opens
+  sensorPanelVisible: false,  // true-vs-estimate panel (Sensors tab, Instructor box)
 
   // ---------- Sea area ----------
   environment: {
@@ -601,8 +606,4 @@ export const CONFIG = {
     bowThrusters: { forward: 34, starboard: 16, up: -2.5, lookForward: 28.5, lookStarboard: 7, lookUp: -3.8 },
   },
 
-  // ---------- HUD ----------
-  hud: {
-    updateHz: 5,              // how often the numbers on screen refresh
-  },
 };

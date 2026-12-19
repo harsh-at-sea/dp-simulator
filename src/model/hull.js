@@ -291,6 +291,6 @@ export function createHull() {
   const displacementTonnes = (volume * 1.025);   // sea water 1.025 t/m³
   console.log(`Hull: underwater volume ${volume.toFixed(0)} m³ -> displacement ${displacementTonnes.toFixed(0)} t`);
 
-  frame.userData = { mounts, volume, displacementTonnes };
+  frame.userData = { mounts, volume, displacementTonnes, deckMaterial: mats.deck };   // deckMaterial: Level 12 wet-deck look
   return frame;
 }

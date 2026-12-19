@@ -85,6 +85,7 @@ export function createSea(scene) {
     uWaveFade: { value: CONFIG.waves.fadeRadius },           // m
     uWaveAmp: { value: 0.001 },                              // m, standard deviation of the sea height (Hs / 4), for foam
     uFoam: { value: 0 },                                     // 0..1, whitecaps
+    uFoamLight: { value: 1 },                                // brightness of the foam: 1 by day, dim at night, bright in a lightning flash
   };
   Object.assign(water.material.uniforms, U);
 
@@ -117,7 +118,7 @@ export function createSea(scene) {
         'vec4 wp = modelMatrix * vec4( position, 1.0 ); vWave = seaWaves( wp.xz ); wp.y += vWave.x; mirrorCoord = wp;')
       .replace('vec4 mvPosition =  modelViewMatrix * vec4( position, 1.0 );', 'vec4 mvPosition = viewMatrix * wp;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('varying vec4 worldPosition;', 'varying vec4 worldPosition;\nvarying vec3 vWave;\nuniform float uWaveAmp;\nuniform float uFoam;')
+      .replace('varying vec4 worldPosition;', 'varying vec4 worldPosition;\nvarying vec3 vWave;\nuniform float uWaveAmp;\nuniform float uFoam;\nuniform float uFoamLight;')
       .replace('vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
         `vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );
 					surfaceNormal = normalize( surfaceNormal * 0.7 + vec3( -vWave.y, 0.0, -vWave.z ) * 2.5 + vec3( 0.0, 0.3, 0.0 ) );   // wave slope tilts the light`)
@@ -127,7 +128,7 @@ export function createSea(scene) {
 					float streaks = smoothstep( -0.3, 0.6, noise.x + noise.z );                      // break the foam into patches
 					float foam = uFoam * max( crest, steep * 0.6 ) * streaks;
 					outgoingLight *= 1.0 - 0.3 * uFoam;                                              // heavy weather: darker, greyer sea
-					outgoingLight = mix( outgoingLight, vec3( 0.86, 0.9, 0.92 ), clamp( foam, 0.0, 0.92 ) );
+					outgoingLight = mix( outgoingLight, vec3( 0.86, 0.9, 0.92 ) * uFoamLight, clamp( foam, 0.0, 0.92 ) );
 					gl_FragColor = vec4( outgoingLight, alpha );`);
     if (!shader.vertexShader.includes('seaWaves( wp.xz )')) console.warn('sea.js: wave code could not be added to the Water shader');
   };
@@ -171,9 +172,12 @@ export function createSea(scene) {
     setSeaState(Hs);
   }
 
-  function setDarkness(d) { darkness = d; lastHs = -1; }   // forces the colour to be recomputed
+  // Foam is white paint-like colour, so it must be dimmed by hand at night (otherwise it glows)
+  const foamBase = () => 1 - 0.92 * darkness;
+  function setDarkness(d) { darkness = d; lastHs = -1; U.uFoamLight.value = foamBase(); }   // forces the colour to be recomputed
+  function setFlash(f) { U.uFoamLight.value = foamBase() + 0.9 * f; }   // lightning lights up the foam
 
-  return { water, setSunDirection, update, setDarkness };
+  return { water, setSunDirection, update, setDarkness, setFlash };
 }
 
 // -------------------------------------------------------------

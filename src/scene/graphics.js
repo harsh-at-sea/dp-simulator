@@ -14,7 +14,7 @@ import { CONFIG } from '../config.js';
 
 const STORE = 'dpsim.graphics.v1';
 
-export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams }) {
+export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning }) {
   const G = CONFIG.graphics;
   const state = { quality: G.quality, time: G.timeOfDay, effects: { ...G.effects } };
   try {                                                 // remembered settings, if any
@@ -52,7 +52,7 @@ export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, sp
     state.effects[key] = on;
     const apply = {
       stormSky: () => atmosphere.setStormSky(on),
-      rain: () => rain.setEnabled(on),
+      rain: () => { rain.setEnabled(on); deckWater.setRain(on); },   // also deck splashes and the wet deck
       bowSpray: () => spray.setEnabled(on),
       navLights: () => shipLights.setNav(on),
       deckLights: () => { shipLights.setDeck(on); platformLights.setEnabled(on); },
@@ -60,6 +60,9 @@ export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, sp
       smoothCamera: () => cams.setSmooth(on),
       idleOrbit: () => { if (!on) cams.setAutoRotate(false); },
       propWash: () => propWash.setEnabled(on),
+      greenWater: () => deckWater.setGreenWater(on),
+      cameraRoll: () => cams.setRollWithShip(on),
+      lightning: () => lightning.setEnabled(on),
     }[key];
     if (apply) apply();
     save();

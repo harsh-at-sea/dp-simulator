@@ -4,9 +4,10 @@
 // =============================================================
 
 const EFFECT_NAMES = {
-  stormSky: 'Storm sky and clouds', rain: 'Rain', bowSpray: 'Bow spray',
+  stormSky: 'Storm sky and clouds', rain: 'Rain (splashes, wet deck)', bowSpray: 'Bow spray',
   navLights: 'Navigation and RAM lights', deckLights: 'Deck, window and platform lights', dpAlertLights: 'DP alert lamps (bridge roof)',
   smoothCamera: 'Smooth camera moves', idleOrbit: 'Slow orbit when idle (Visitor)', propWash: 'Prop wash',
+  greenWater: 'Green water on the aft deck', cameraRoll: 'Camera rolls with the ship', lightning: 'Lightning in a storm',
 };
 
 export function createSettingsPopup(graphics, getFps) {

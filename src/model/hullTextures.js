@@ -50,6 +50,84 @@ function speckle(g, w, h, count, alpha) {
   }
 }
 
+// ---------- Wear and dirt (Level 12 polish) ----------
+// A working PSV is never spotless: rust runs down from the freeing ports and
+// the hawse pipe, fenders and quays scrape the blue paint, and a brown-green
+// scum line sits just above the waterline. All drawn with a fixed random
+// seed, so the ship looks the same every time.
+function seeded(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+
+function rustStreak(g, x, yTop, length, width, alpha, rand) {
+  const grad = g.createLinearGradient(0, yTop, 0, yTop + length);
+  grad.addColorStop(0, `rgba(120,58,24,${alpha})`);
+  grad.addColorStop(0.35, `rgba(110,55,25,${alpha * 0.6})`);
+  grad.addColorStop(1, 'rgba(110,55,25,0)');
+  g.fillStyle = grad;
+  // a few thin runs side by side, each a slightly different length
+  for (let i = 0; i < 4; i++) {
+    const dx = (rand() - 0.5) * width, w = 1 + rand() * width * 0.35;
+    g.fillRect(x + dx, yTop, w, length * (0.5 + rand() * 0.5));
+  }
+}
+
+function weatherShell(g, W, Hh, zToRow, xToCol) {
+  const rand = seeded(42);
+  // 1. Scum line just above the white boot top (algae and oil film)
+  const wl = zToRow(-BOOT_TOP_HALF);
+  const scum = g.createLinearGradient(0, wl - 14, 0, wl);
+  scum.addColorStop(0, 'rgba(70,72,40,0)');
+  scum.addColorStop(1, 'rgba(70,72,40,0.35)');
+  g.fillStyle = scum; g.fillRect(0, wl - 14, W, 14);
+  // and a greenish tint on the antifouling just below the waterline
+  g.fillStyle = 'rgba(40,70,40,0.18)'; g.fillRect(0, zToRow(BOOT_TOP_HALF), W, 10);
+
+  // 2. Rust runs below the freeing ports along the low aft deck (one every 4 m)
+  for (let x = -38; x < 6; x += 4) {
+    if (rand() < 0.25) continue;
+    rustStreak(g, xToCol(x + rand()), zToRow(-1.9), 60 + rand() * 110, 18, 0.5 + rand() * 0.3, rand);
+  }
+  // 3. Rust from the hawse pipe (anchor) near the bow, and from the forecastle scuppers
+  rustStreak(g, xToCol(33.5), zToRow(-5.3), 200, 26, 0.7, rand);
+  for (const x of [12, 18, 24]) rustStreak(g, xToCol(x), zToRow(-4.6), 60 + rand() * 60, 8, 0.3, rand);
+  // 4. Small rust spots where the paint is chipped, more near the waterline
+  for (let i = 0; i < 700; i++) {
+    const y = wl - Math.pow(rand(), 2) * wl;
+    g.fillStyle = `rgba(${100 + rand() * 40},${50 + rand() * 20},25,${0.25 + rand() * 0.35})`;
+    g.fillRect(rand() * W, y, 1 + rand() * 3, 1 + rand() * 3);
+  }
+  // 5. Fender and quay scrapes on the topsides (blue paint rubbed off to grey primer)
+  for (let i = 0; i < 26; i++) {
+    const x = rand() * W * 0.85, y = zToRow(-0.6 - rand() * 1.4), len = 40 + rand() * 160;
+    g.strokeStyle = `rgba(140,140,135,${0.2 + rand() * 0.3})`;
+    g.lineWidth = 1 + rand() * 2.5;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + len, y + (rand() - 0.5) * 6); g.stroke();
+  }
+  // 6. General grime: the topsides are a touch darker and uneven
+  for (let i = 0; i < 60; i++) {
+    const x = rand() * W, y = rand() * wl, r = 30 + rand() * 120;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(0,0,0,0.1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+}
+
+// Deck wear: rust spots, scuffs from cargo baskets and containers
+function weatherDeck(g, S) {
+  const rand = seeded(7);
+  for (let i = 0; i < 18; i++) {
+    const x = rand() * S, y = rand() * S, r = 4 + rand() * 18;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(115,60,28,${0.3 + rand() * 0.25})`); gr.addColorStop(1, 'rgba(115,60,28,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 14; i++) {                            // drag marks
+    g.strokeStyle = `rgba(40,40,40,${0.12 + rand() * 0.15})`;
+    g.lineWidth = 2 + rand() * 5;
+    const x = rand() * S, y = rand() * S;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.5) * 220, y + (rand() - 0.5) * 30); g.stroke();
+  }
+}
+
 // ---------- 1. Hull shell: red / white / blue bands + plate seams ----------
 export function makeShellTexture() {
   const W = 4096, Hh = 1024;
@@ -76,6 +154,7 @@ export function makeShellTexture() {
     g.beginPath(); g.moveTo(xToCol(x), 0); g.lineTo(xToCol(x), Hh); g.stroke();
   }
   speckle(g, W, Hh, 9000, 0.08);
+  weatherShell(g, W, Hh, zToRow, xToCol);
   return finish(cv);
 }
 
@@ -98,6 +177,7 @@ export function makeDeckTexture() {
   g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2;
   g.strokeRect(1, 1, S - 2, S - 2);
   speckle(g, S, S, 2500, 0.1);
+  weatherDeck(g, S);
   return finish(cv, { repeat: true });
 }
 

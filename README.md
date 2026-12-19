@@ -85,7 +85,7 @@ input the camera circles the ship slowly.
 | ? | Help |
 | Esc | Close a pop-up |
 
-A USB game controller also works as the joystick. Old test keys (0–8, L, T, K, P, H, V, R) work
+A USB game controller also works as the joystick. Old test keys (0–8, L, T, K, V, R) work
 only with `ui.debugKeys: true` in `src/config.js`.
 
 ---
@@ -166,6 +166,8 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 | `sky.js`, `sea.js`, `underwater.js` | Sky and sun, wave surface, underwater look |
 | `atmosphere.js` | Day / dusk / night, storm sky, haze and clouds |
 | `rain.js`, `spray.js` | Rain streaks, bow spray |
+| `deckWater.js` | Wet deck and rain splashes, green water washing over the aft deck |
+| `lightning.js` | Lightning flashes in a storm |
 | `shipLights.js`, `platformLights.js` | Navigation, deck and DP alert lights; platform lights |
 | `propWash.js` | Bubbles and wake behind the thrusters |
 | `graphics.js` | Quality setting and the on/off switch of every effect |
@@ -180,11 +182,10 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 | `demo.js`, `idle.js` | Demo story; slow orbit when idle |
 | `console/*.js` | Operator console: one file per page, joystick, alarm bar |
 | `alarmSound.js`, `labels.js`, `weatherPanel.js`, `sensorPanel.js` | Alarm beeps, 3D name tags, weather sliders, true-vs-estimate panel |
-| `hud.js`, `thrusterBars.js`, `dpPanel.js`, `debugPush.js`, `thrusterPanel.js` | Old test panels from earlier levels (debug keys only / unused) |
 
 ### Other folders
 - `vendor/three/` — Three.js 0.160.0 (MIT licence), for offline use.
-- `tools/` — the platform model viewer used while building the platform.
+- `tools/` — the platform model viewer used while building the platform, and the prompts given to Gemini for the platform and ship parts.
 
 ---
 
@@ -198,4 +199,4 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 - **DP controller** is a PID with wind feed-forward and a Kalman filter for position only, simpler than the model-based observers in commercial systems.
 - **Consequence analysis** checks only the loss of bus A or bus B, using the DP's own average thrust as the weather force.
 - **Power plant** is a load sum: no generator dynamics, no blackout recovery sequence, no protection relays.
-- **Graphics** are for the look only: rain, spray, lights and clouds do not affect the simulation.
+- **Graphics** are for the look only: rain, spray, green water, lightning, lights and clouds do not affect the simulation (the weight of water on deck is not added).

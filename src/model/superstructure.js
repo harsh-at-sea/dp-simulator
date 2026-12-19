@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import * as S from './hullShape.js';
-import { materials, Batch, unitBar, unitBox, V, boxMesh, addRailing, addStairFlight, screenTexture, marker } from './parts.js';
+import { materials, Batch, unitBar, unitBox, V, boxMesh, addRailing, addStairFlight, screenTexture, marker, grimeTexture } from './parts.js';
 
 const SS = CONFIG.superstructure;
 const BR = SS.bridge;
@@ -68,6 +68,19 @@ function extrudePlan(outline, h0, h1, mat) {
   const g = new THREE.ExtrudeGeometry(shape, { depth: h1 - h0, bevelEnabled: false });
   g.translate(0, 0, -h1);          // extrusion runs along +z (down): put its top at height h1
   return new THREE.Mesh(g, mat);
+}
+
+// White wall paint with dirt streaks for one tier (Level 12 polish).
+// ExtrudeGeometry gives side walls texture coordinates in metres:
+// u = along the wall, v = 1 - (depth below the top). So one texture
+// tile spans 8 m along the wall and exactly the wall height, top at the top.
+function grimyWhite(M, height) {
+  const mat = M.white.clone();
+  mat.map = grimeTexture().clone();                     // shares the picture, has its own repeat
+  mat.map.needsUpdate = true;
+  mat.map.repeat.set(1 / 8, 1 / height);
+  mat.map.offset.set(0, 1 - 1 / height);
+  return mat;
 }
 
 // Push an outline outwards by d (for roof overhangs)
@@ -259,7 +272,7 @@ export function createSuperstructure() {
   // ---------- 1. Accommodation tiers ----------
   const outlines = SS.tiers.map((t, i) => {
     const outline = planOutline(t.aftX, t.fwdX, t.halfWidth);
-    const mesh = extrudePlan(outline, floorH(i), floorH(i + 1), M.white);
+    const mesh = extrudePlan(outline, floorH(i), floorH(i + 1), grimyWhite(M, floorH(i + 1) - floorH(i)));
     mesh.name = t.name;
     group.add(mesh);
     // Thin darker band at each deck level (looks like the deck edge)
