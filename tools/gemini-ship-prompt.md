@@ -1,7 +1,7 @@
 You are helping me build highly detailed, photo-accurate 3D models of the deck equipment of a platform supply vessel (PSV) in Three.js code. They go on the ship in my DP (dynamic positioning) simulator, and they will be judged by marine engineers and ship officers, so every part must look like the real equipment, not like a simple shape standing in for it.
 
 THE SHIP (for context only — do NOT build the ship itself, it already exists):
-80 m PSV, beam 18 m. Accommodation and bridge forward, long flat cargo deck aft. The cargo deck is about 2.0 m above the water; the raised forecastle deck forward is about 4.8 m above the water. Hull dark blue, superstructure white, deck equipment safety yellow, rescue boat international orange.
+80 m PSV, beam 18 m. Accommodation and bridge forward, long flat cargo deck aft. The cargo deck is about 2.0 m above the water; the raised forecastle deck forward is about 4.8 m above the water. Hull red, superstructure white, cranes cream/white with red pedestals (as in my reference ship), rescue boat international orange. The look follows a Damen PSV 5000 type vessel, scaled down to 80 m.
 
 =====================================================================
 1. REFERENCE PHOTOS — THE MOST IMPORTANT RULE
@@ -50,6 +50,7 @@ All files go in tools/ and tools/ship/:
   tools/ship/materials.js         <- shared materials (safety yellow, orange, white, steel, rubber, glass)
   tools/ship/rescueBoat.js        <- fast rescue boat (FRC) on its cradle
   tools/ship/rescueDavit.js       <- single-arm davit with winch, for the rescue boat
+  tools/ship/subseaCrane.js       <- BIG knuckle-boom subsea / AHC crane on a tall pedestal (main crane of the ship)
   tools/ship/provisionCrane.js    <- knuckle-boom provision crane
   tools/ship/windlass.js          <- anchor windlass with gypsy, chain stopper and chain to the hawse pipe
   tools/ship/mooringWinch.js      <- mooring winch / capstan for the aft deck
@@ -78,14 +79,16 @@ shipPartsModel.js must re-export every part, e.g.:
     * Origin (0,0,0) = the point where the part stands on the deck (centre of its foot / pedestal / cradle, at deck level). Nothing goes below y = 0 except what really hangs over the side (falls, hook, chain into the hawse pipe).
 - Do NOT position parts on the ship. My code does that from config.js. Current positions on my ship (ship axes: x forward from midships, y to starboard, metres):
     * rescue boat: x 1.5, y -6.6, on the cargo deck (port side), boat length 6.5 m; davit at the port ship's side beside it
-    * provision crane: x 9.0, y -8.0, on the forecastle deck (port), jib about 7 m
+    * subsea crane: port side of the cargo deck, about x -24, y -6.5 (GUESS); main boom about 17 m, jib about 12 m (GUESS, scaled from my photos)
+    * provision crane: starboard side, just aft of the accommodation, jib about 7 m
     * crash rails: from x -37.5 to x 5.5 along both bulwarks, 2.6 m high, 0.55 m inboard of the bulwark, posts every 2.5 m
     * windlass: on the forecastle near the bow, hawse pipes at about x 33.5 on each side (GUESS — tell me what size fits an 80 m PSV)
-- Keep these group NAMES exactly, because my code looks them up: 'rescueBoat', 'rescueDavit', 'provisionCrane', 'windlass', 'mooringWinch', 'bollards', 'crashRails'.
+- Keep these group NAMES exactly, because my code looks them up: 'rescueBoat', 'rescueDavit', 'subseaCrane', 'provisionCrane', 'windlass', 'mooringWinch', 'bollards', 'crashRails'.
 - Moving parts (davit arm, crane slew and boom, windlass gypsy, winch drum) must each be a separate named child Group with its pivot at its real hinge point, so I can animate them later. Example: crane → children 'slew' (turns about Y) → 'mainBoom' (hinged) → 'jib' (hinged).
 - Materials: MeshStandardMaterial only.
-- Triangle budget (whole ship parts set under 90,000 triangles):
+- Triangle budget (whole ship parts set under 115,000 triangles):
     * rescue boat under 12,000; rescue davit under 6,000
+    * subsea crane under 25,000 (boom rest included)
     * provision crane under 15,000
     * windlass (both gypsies, stoppers, chain) under 15,000
     * mooring winch under 6,000; bollard set under 3,000 each
@@ -105,6 +108,14 @@ FAST RESCUE BOAT (rigid inflatable, about 6.5 m x 2.5 m):
   - Sits on a stowage cradle with rubber pads.
 RESCUE DAVIT (single-arm, slewing or luffing as in the photo):
   - Pedestal, slew ring, arm built from plate (not a bar), sheave at the arm tip, winch with drum and brake, the fall wire down to the boat's hook, painter line, hydraulic power pack box, control stand.
+SUBSEA CRANE (big knuckle-boom offshore crane with active heave compensation, the ship's main crane):
+  - Tall red cylindrical pedestal (about 4 m above deck, GUESS) with flange, bolts and an access ladder with cage to a platform with handrails.
+  - Slewing house on the slew bearing: operator CAB with windows on one side, machinery house, hoist WINCH DRUM with wire at the back, walkways and handrails.
+  - Main boom (box section from plates, not a box primitive) running forward from a pin on the slewing house, lifted by one or two luffing rams (cylinder + polished rod).
+  - Knuckle JIB on a pin at the main boom tip, its own folding ram, sheaves at the jib tip, hook block with a big hook.
+  - PARKED (sea) position by default: main boom roughly level pointing forward (-Z), jib folded back under/alongside it, resting on a separate BOOM REST post (put the boom rest in the same file as its own child group 'boomRest', placed where the folded jib touches it).
+  - Child groups: 'slew' (turns about Y) -> 'mainBoom' (pin) -> 'jib' (pin); marker 'hookPoint' at the bottom of the hook.
+  - Colours: red pedestal, cream/white house, booms and jib; black wire; yellow/black hazard bands; SWL plate (CanvasTexture).
 PROVISION CRANE (knuckle-boom, about 7 m outreach):
   - Pedestal with flange and bolts, slew bearing, slewing column, main boom and knuckle jib built from plate box sections, hydraulic rams with cylinder + polished rod (two parts), hydraulic hoses, hoist winch, wire over the jib-tip sheave, hook block with hook and safety latch, SWL plate.
 WINDLASS (anchor windlass for an 80 m PSV):
