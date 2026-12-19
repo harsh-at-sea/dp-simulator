@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { createShipMaterials } from './materials.js';
+import { addHullFittings } from './hullFittings.js';
+
+// Half-width of the gap in the stern bulwark over the stern roller (roller 6 m + bearing blocks), m
+const STERN_ROLLER_GAP_HALF = 3.6;
 import {
   HULL_DIMS,
   TUNNELS,
@@ -246,12 +250,15 @@ function buildBulwarkInnersCapsAndTransom(stationZs, profiles, mat) {
   const tDeckY = HULL_DIMS.cargoDeckY;
   const tTopY = tDeckY + HULL_DIMS.cargoBulwarkH;
   const tZ = HULL_DIMS.sternZ - HULL_DIMS.bulwarkT;
-  const tb = positions.length / 3;
-  positions.push(-sternInnerX, tDeckY, tZ);
-  positions.push(sternInnerX, tDeckY, tZ);
-  positions.push(sternInnerX, tTopY, tZ);
-  positions.push(-sternInnerX, tTopY, tZ);
-  indices.push(tb, tb + 2, tb + 1, tb, tb + 3, tb + 2);
+  // Claude fix: two pieces, leaving a gap in the middle for the stern roller
+  for (const [xa, xb] of [[-sternInnerX, -STERN_ROLLER_GAP_HALF], [STERN_ROLLER_GAP_HALF, sternInnerX]]) {
+    const tb = positions.length / 3;
+    positions.push(xa, tDeckY, tZ);
+    positions.push(xb, tDeckY, tZ);
+    positions.push(xb, tTopY, tZ);
+    positions.push(xa, tTopY, tZ);
+    indices.push(tb, tb + 2, tb + 1, tb, tb + 3, tb + 2);
+  }
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -280,6 +287,12 @@ function buildTransomPlate(profile, mat) {
     const p = profile[i];
     shape.lineTo(p.x, p.y);
   }
+  // Claude fix: notch in the top edge (down to the cargo deck) where the stern roller sits
+  const topY = profile[profile.length - 1].y;
+  shape.lineTo(STERN_ROLLER_GAP_HALF, topY);
+  shape.lineTo(STERN_ROLLER_GAP_HALF, HULL_DIMS.cargoDeckY);
+  shape.lineTo(-STERN_ROLLER_GAP_HALF, HULL_DIMS.cargoDeckY);
+  shape.lineTo(-STERN_ROLLER_GAP_HALF, topY);
   shape.closePath();
 
   const geom = new THREE.ShapeGeometry(shape, 16);
@@ -583,6 +596,9 @@ export function createHull() {
   const { displacementTonnes } = computeDisplacement(stationZs, profiles);
   hull.userData.displacementTonnes = displacementTonnes;
   console.log(`[hull] displacementTonnes = ${displacementTonnes.toFixed(1)} t`);
+
+  // Reply 2: fenders, anchors, stern roller, stays, freeing ports, bollards
+  addHullFittings(hull, mats);
 
   return hull;
 }

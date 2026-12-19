@@ -118,7 +118,20 @@ export function getWaterlineHalfBeam(z) {
     0,
     Math.min(1, (HULL_DIMS.parallelStartZ - z) / (HULL_DIMS.parallelStartZ - HULL_DIMS.stemWaterlineZ))
   );
-  return HULL_DIMS.halfBeam * Math.pow(1 - t, 1.45);
+  // Claude fix: the original (1 - t)^1.45 gave a HOLLOW, very fine bow (16 m behind the stem the hull was
+  // only 8 m wide). Real PSVs have a full, convex waterline forward: same formula as the Level 2 hull.
+  return Math.max(0.08, HULL_DIMS.halfBeam * Math.pow(Math.max(0, 1 - Math.pow(t, 2.4)), 0.65));
+}
+
+/**
+ * Half-breadth of the DECK / bulwark top at station z (Claude fix, from the Level 2 hull).
+ * Forward of z = -20 the deck narrows towards the stem more slowly than the waterline,
+ * so the bow FLARES outwards above the water, like the reference ship.
+ */
+export function getDeckHalfBeam(z) {
+  if (z >= -20) return HULL_DIMS.halfBeam;
+  const t = Math.max(0, Math.min(1, (-20 - z) / (-20 - HULL_DIMS.stemDeckZ)));
+  return Math.max(0.08, HULL_DIMS.halfBeam * Math.pow(Math.max(0, 1 - Math.pow(t, 2.0)), 0.6));
 }
 
 /**
@@ -142,6 +155,12 @@ export function buildStationZs(count = 164) {
     }
   }
   zs[closestIdx] = stepZ;
+  // Claude fix: extra stations every 0.1 m over the last 4 m of the bow, where the shape changes fast
+  // (with 0.49 m spacing only, the stem looked faceted).
+  for (let z = -36.0; z > HULL_DIMS.stemDeckZ + 0.05; z -= 0.1) {
+    if (zs.every((q) => Math.abs(q - z) > 0.04)) zs.push(z);
+  }
+  zs.sort((p, q) => q - p);                  // stern (+40) first, stem last, as before
   return zs;
 }
 
@@ -179,13 +198,18 @@ export function getHalfBreadthAt(z, y) {
     if (z > 18 && u < 0.35) {
       x *= 0.35 + 0.65 * (u / 0.35);
     }
-  } else {
-    const denom = Math.max(0.1, deckY - (keelY + bilgeR));
-    const u = Math.max(0, Math.min(1, (y - (keelY + bilgeR)) / denom));
-    const flareScale = y <= 0 ? 1.0 : bowFlare * sternFlare;
+  } else if (y <= 0) {
+    // Claude fix: below the water the side runs from the bilge up to the waterline half-breadth
+    const yb = keelY + bilgeR;
+    const u = Math.max(0, Math.min(1, (y - yb) / Math.max(0.1, -yb)));
     const xBot = Math.max(0.015, wlHalfB * Math.pow(1 - bowFactor * 0.55, 0.5));
-    const xTop = Math.max(0.03, wlHalfB * flareScale);
-    x = xBot + (xTop - xBot) * Math.pow(u, 1 / vExponent);
+    x = xBot + (Math.max(0.03, wlHalfB) - xBot) * Math.pow(u, 1 / vExponent);
+  } else {
+    // ...and above the water it flares out from the waterline to the deck half-breadth
+    const u = Math.max(0, Math.min(1, y / Math.max(0.1, deckY)));
+    const xTop = Math.max(wlHalfB, getDeckHalfBeam(z)) * sternFlare;
+    x = wlHalfB + (xTop - wlHalfB) * Math.pow(u, 0.8);
+    if (y > deckY) x = xTop;                          // bulwark: straight up from the deck edge
   }
 
   const stemZ = getStemZAtY(y);
