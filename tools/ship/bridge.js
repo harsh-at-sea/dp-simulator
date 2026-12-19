@@ -39,15 +39,14 @@ function createChair(mats) {
 }
 
 /**
- * Builds the wheelhouse / bridge ('bridge') at deck y = 13.2, z = -12.0 to -29.4.
+ * Builds the wheelhouse / bridge ('bridge') at deck y = 13.2, aft wall at z = -8.4,
+ * forward front at z = -29.4, with a closed header band so the roof never floats.
  */
 export function createBridge() {
   const mats = createShipMaterials();
 
   const windowGlass = mats.cabGlass.clone();
   windowGlass.name = 'windowGlass';
-  // Claude fix: bridge windows must be see-through from inside (the cameras sit here).
-  // The crane-cab glass (0.72 opaque, one-sided) blocked the view out of the bridge.
   windowGlass.opacity = 0.22;
   windowGlass.side = THREE.DoubleSide;
   windowGlass.depthWrite = false;
@@ -65,61 +64,100 @@ export function createBridge() {
   bridge.name = 'bridge';
 
   const deckY = 13.2;
-  const zAft = -12.0;
+  const zAft = -8.4;
   const zFwd = -29.4;
-  const len = Math.abs(zAft - zFwd); // 17.4 m
+  const len = Math.abs(zAft - zFwd); // 21.0 m
   const zMid = (zAft + zFwd) * 0.5;
   const width = 15.0; // GUESS
-  const wallH = 2.95;
-  const roofY = deckY + wallH; // ~16.15
+  const wallH = 3.1;
+  const roofY = deckY + wallH; // 16.3
 
   // Deck slab & closed lower perimeter walls
   const deckSlab = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, len), mats.darkSteel);
   deckSlab.position.set(0, deckY - 0.09, zMid);
   bridge.add(deckSlab);
 
-  const lowerBandH = 0.82;
+  const lowerBandH = 0.85;
   for (const side of [-1, 1]) {
-    const sideLower = new THREE.Mesh(new THREE.BoxGeometry(0.24, lowerBandH, len), mats.superstructureWhite);
+    const sideLower = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, lowerBandH, len),
+      mats.superstructureWhite
+    );
     sideLower.position.set(side * width * 0.5, deckY + lowerBandH * 0.5, zMid);
     bridge.add(sideLower);
   }
-  const aftLower = new THREE.Mesh(new THREE.BoxGeometry(width, lowerBandH, 0.24), mats.superstructureWhite);
+  const aftLower = new THREE.Mesh(
+    new THREE.BoxGeometry(width, lowerBandH, 0.24),
+    mats.superstructureWhite
+  );
   aftLower.position.set(0, deckY + lowerBandH * 0.5, zAft);
   bridge.add(aftLower);
 
-  const fwdLower = new THREE.Mesh(new THREE.BoxGeometry(width * 0.88, lowerBandH, 0.24), mats.superstructureWhite);
+  const fwdLower = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.88, lowerBandH, 0.24),
+    mats.superstructureWhite
+  );
   fwdLower.position.set(0, deckY + lowerBandH * 0.5, zFwd);
   bridge.add(fwdLower);
 
-  // Wrap-around glazing (forward raked outward at top, sides, aft)
-  const winH = 1.75;
+  // Full-height wrap-around glazing (sill 0.85 m, forward raked outward at top)
+  const winH = 1.72;
   const winY = deckY + lowerBandH + winH * 0.5;
 
   const fwdGlass = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.86, winH), windowGlass);
   fwdGlass.position.set(0, winY, zFwd - 0.18);
-  fwdGlass.rotation.x = 0.16; // raked outward at top
+  fwdGlass.rotation.x = 0.16;
   bridge.add(fwdGlass);
 
-  const aftGlass = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.72, winH * 0.75), windowGlass);
-  aftGlass.position.set(0, winY + 0.12, zAft + 0.05);
+  const aftGlass = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.86, winH), windowGlass);
+  aftGlass.position.set(0, winY, zAft + 0.05);
   bridge.add(aftGlass);
 
   for (const side of [-1, 1]) {
-    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(len * 0.86, winH), windowGlass);
+    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(len * 0.9, winH), windowGlass);
     sideGlass.position.set(side * (width * 0.5 + 0.04), winY, zMid);
     sideGlass.rotation.y = side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
     bridge.add(sideGlass);
   }
 
-  // Thin mullions along forward windows
-  const mullionCount = 9;
+  // White header band between window tops and roof on all sides (no floating roof)
+  const headerH = roofY - (deckY + lowerBandH + winH);
+  const headerY = deckY + lowerBandH + winH + headerH * 0.5;
+  for (const side of [-1, 1]) {
+    const sideHdr = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, headerH, len + 0.2),
+      mats.superstructureWhite
+    );
+    sideHdr.position.set(side * width * 0.5, headerY, zMid);
+    bridge.add(sideHdr);
+  }
+  const aftHdr = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 0.28, headerH, 0.28),
+    mats.superstructureWhite
+  );
+  aftHdr.position.set(0, headerY, zAft);
+  bridge.add(aftHdr);
+  const fwdHdr = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 0.28, headerH, 0.28),
+    mats.superstructureWhite
+  );
+  fwdHdr.position.set(0, headerY, zFwd - 0.22);
+  bridge.add(fwdHdr);
+
+  // Thin mullions along forward & aft windows
+  // Claude fix: even count, so no mullion sits on the centreline right in front of
+  // the bridge camera (bridgeEye) and the aft DP camera (aftDpEye).
+  const mullionCount = 10;
   for (let i = 0; i < mullionCount; i++) {
     const t = mullionCount === 1 ? 0 : i / (mullionCount - 1) - 0.5;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, winH, 0.12), mats.superstructureWhite);
-    m.position.set(t * width * 0.84, winY, zFwd - 0.18);
-    m.rotation.x = 0.16;
-    bridge.add(m);
+    const mFwd = new THREE.Mesh(new THREE.BoxGeometry(0.08, winH, 0.12), mats.superstructureWhite);
+    mFwd.position.set(t * width * 0.84, winY, zFwd - 0.18);
+    mFwd.rotation.x = 0.16;
+    bridge.add(mFwd);
+
+    const mAft = new THREE.Mesh(new THREE.BoxGeometry(0.08, winH, 0.12), mats.superstructureWhite);
+    mAft.position.set(t * width * 0.84, winY, zAft + 0.05);
+    bridge.add(mAft);
   }
 
   // Bridge wings extending to x ≈ ±9.3 with solid bulwarks
@@ -141,7 +179,6 @@ export function createBridge() {
     wingBulwark.position.set(side * wingX, deckY + 0.525, wingZ);
     bridge.add(wingBulwark);
 
-    // Navigation sidelight meshes with sector screens
     const isPort = side < 0;
     const lightMat = new THREE.MeshStandardMaterial({
       color: isPort ? 0xd92626 : 0x16a34a,
@@ -169,13 +206,12 @@ export function createBridge() {
   roof.receiveShadow = true;
   bridge.add(roof);
 
-  // Empty marker 'monkeyIsland' at centre of roof top surface
   const monkeyIsland = new THREE.Object3D();
   monkeyIsland.name = 'monkeyIsland';
   monkeyIsland.position.set(0, roofY + 0.24, zMid - 0.4);
   bridge.add(monkeyIsland);
 
-  // Interior forward conning console (3 screens, 2 chairs)
+  // Forward conning console (3 screens, 2 chairs)
   const fwdConsole = createConsoleUnit(mats, consoleScreen, { width: 3.4, screens: 3, flip: false });
   fwdConsole.position.set(0, deckY, zFwd + 1.35);
   bridge.add(fwdConsole);
@@ -186,18 +222,18 @@ export function createBridge() {
     bridge.add(ch);
   }
 
-  // Interior aft DP station (3 screens facing forward, joystick box, 2 chairs)
+  // Aft DP station along aft windows (3 screens facing forward, joystick box, 2 chairs)
   const aftDp = createConsoleUnit(mats, consoleScreen, { width: 3.2, screens: 3, flip: true });
-  aftDp.position.set(0, deckY, zAft - 1.15);
+  aftDp.position.set(0, deckY, zAft - 0.95);
   bridge.add(aftDp);
 
   const joystick = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.35), mats.safetyYellow);
-  joystick.position.set(0.65, deckY + 0.88, zAft - 1.55);
+  joystick.position.set(0.65, deckY + 0.88, zAft - 1.35);
   bridge.add(joystick);
 
   for (const sx of [-0.85, 0.85]) {
     const ch = createChair(mats);
-    ch.position.set(sx, deckY, zAft - 2.25);
+    ch.position.set(sx, deckY, zAft - 2.05);
     ch.rotation.y = Math.PI;
     bridge.add(ch);
   }
@@ -210,7 +246,7 @@ export function createBridge() {
 
   const aftDpEye = new THREE.Object3D();
   aftDpEye.name = 'aftDpEye';
-  aftDpEye.position.set(0, deckY + 2.1, -13.6);
+  aftDpEye.position.set(0, 15.3, -9.8);
   bridge.add(aftDpEye);
 
   return bridge;
