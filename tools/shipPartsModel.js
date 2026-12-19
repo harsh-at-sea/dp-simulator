@@ -1,2 +1,3 @@
 export { createShipMaterials, createSwlPlateTexture, createHazardStripeTexture } from './ship/materials.js';
 export { createSubseaCrane } from './ship/subseaCrane.js';
+export { createProvisionCrane } from './ship/provisionCrane.js';
