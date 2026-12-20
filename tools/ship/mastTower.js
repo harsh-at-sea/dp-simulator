@@ -465,6 +465,158 @@ export function buildMastTower(mats) {
     P.tube(wire, V(s * 0.68, 31.4, tmZ), V(s * (YX - 0.1), YY + 0.06, MZ), 0.008, 3);
   }
 
+  // ---------------- 8. EXTRAS (Claude, 20 Dec — Harsh's choice) ----------------
+  addDeckFloodlightsAndCctv(g, P, { white, railBlack, lampBody, whiteLamp, V, MZ, TOP_DECK, L });
+  addSafetyFittings(g, P, { white, railBlack, yellow, V, MZ, LZ, colD, colW, HOUSE_TOP, TOP_DECK, L, M });
+  addMastHouseMachinery(P, { white, railBlack, lampBody, V, ROOF, HOUSE_TOP, MZ, HW, HD });
+
   P.build(g);
   return g;
+}
+
+// -----------------------------------------------------------------------------
+// Deck floodlights + CCTV. Floodlights on the TOP platform's aft rail, aimed aft and down
+// at the cargo deck; markers 'mastFloodPort' / 'mastFloodStbd' (the simulator can put real
+// spot lamps there at night). Two CCTV cameras on the lower platform's aft corners look
+// aft over the deck. GUESS sizes.
+// -----------------------------------------------------------------------------
+function addDeckFloodlightsAndCctv(g, P, c) {
+  const { white, railBlack, lampBody, whiteLamp, V, MZ, TOP_DECK, L } = c;
+  const aim = new THREE.Vector3(0, 2.0, 15.0);          // middle of the cargo deck
+  for (const [name, s] of [['mastFloodPort', -1], ['mastFloodStbd', 1]]) {
+    const pos = new THREE.Vector3(s * 1.15, TOP_DECK + 0.75, -19.05);
+    // bracket from the aft rail
+    P.box(railBlack, 0.06, 0.06, 0.3, pos.x, TOP_DECK + 0.95, -19.18);
+    P.box(railBlack, 0.06, 0.3, 0.06, pos.x, TOP_DECK + 0.82, -19.05);
+    // lamp housing turned to look at the deck (housing built facing +Z, then aimed)
+    const lamp = new THREE.Group();
+    lamp.position.copy(pos);
+    lamp.lookAt(aim.clone().setX(pos.x * 3));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.18), lampBody);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.24), whiteLamp);
+    lens.position.z = 0.092;
+    const fins = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.06), railBlack);
+    fins.position.z = -0.12;
+    const yoke = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.015, 4, 12, Math.PI), railBlack);
+    yoke.rotation.z = Math.PI;
+    lamp.add(body, lens, fins, yoke);
+    g.add(lamp);
+    const m = new THREE.Object3D();
+    m.name = name;
+    m.position.copy(pos);
+    m.lookAt(aim.clone().setX(pos.x * 3));
+    g.add(m);
+  }
+  // CCTV cameras on the lower platform's aft corners
+  for (const s of [-1, 1]) {
+    const x = s * (L.x1 - 0.1), z = L.z1 - 0.05, y = L.y + 1.05;
+    P.box(railBlack, 0.05, 0.05, 0.22, x, y - 0.02, z + 0.08);
+    const cam = new THREE.Group();
+    cam.position.set(x, y + 0.08, z + 0.2);
+    cam.lookAt(x * 1.5, 2.0, 12.0);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.34), white);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.4), white);
+    hood.position.set(0, 0.075, 0.03);
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.04, 12), lampBody);
+    glass.position.z = 0.171;
+    cam.add(housing, hood, glass);
+    g.add(cam);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Safety fittings: fall-arrest rail up the middle of the mast ladder, a radar isolator
+// (safety) switch box next to each radar, and RADAR RADIATION HAZARD signs on the front
+// rails of both radar platforms. GUESS sizes.
+// -----------------------------------------------------------------------------
+function makeHazardSignTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 192;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#f2c200'; x.fillRect(0, 0, 256, 192);
+  x.strokeStyle = '#111'; x.lineWidth = 8; x.strokeRect(4, 4, 248, 184);
+  // warning triangle with a radar "beam" symbol
+  x.beginPath(); x.moveTo(128, 18); x.lineTo(198, 118); x.lineTo(58, 118); x.closePath();
+  x.lineWidth = 7; x.stroke();
+  x.fillStyle = '#111';
+  x.beginPath(); x.arc(128, 98, 7, 0, Math.PI * 2); x.fill();
+  x.lineWidth = 4;
+  for (const r of [16, 27]) { x.beginPath(); x.arc(128, 98, r, -Math.PI * 0.85, -Math.PI * 0.15); x.stroke(); }
+  x.font = 'bold 22px sans-serif'; x.textAlign = 'center';
+  x.fillText('RADAR', 128, 146);
+  x.font = 'bold 17px sans-serif';
+  x.fillText('RADIATION HAZARD', 128, 172);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function addSafetyFittings(g, P, c) {
+  const { white, railBlack, yellow, V, MZ, LZ, colD, colW, HOUSE_TOP, TOP_DECK, L, M } = c;
+  // fall-arrest rail: a steel C-rail fixed to the middle of every rung
+  P.box(railBlack, 0.05, TOP_DECK + 1.0 - HOUSE_TOP - 0.2, 0.04, 0, (HOUSE_TOP + 0.2 + TOP_DECK + 1.0) / 2, LZ - 0.035);
+  // isolator switch boxes on the column side beside each radar platform (port side)
+  for (const y of [L.y + 1.1, M.y + 1.1]) {
+    const x = -colW(y) / 2 - 0.09, z = MZ - 0.15;
+    P.box(yellow, 0.16, 0.36, 0.28, x, y, z);
+    P.box(railBlack, 0.04, 0.12, 0.05, x - 0.1, y + 0.02, z);                  // red-handled switch (dark base)
+    const h = new THREE.BoxGeometry(0.03, 0.03, 0.12); h.translate(x - 0.13, y + 0.06, z);
+    P.add(new THREE.MeshStandardMaterial({ color: 0xc0262a, roughness: 0.4 }), h);
+    P.tube(railBlack, V(x, y - 0.18, z), V(x, y - 0.95, z), 0.02, 5);            // conduit down to the deck
+  }
+  // RADAR RADIATION HAZARD signs on the front rails (starboard of the radar)
+  const signMat = new THREE.MeshStandardMaterial({ map: makeHazardSignTexture(), roughness: 0.6, side: THREE.DoubleSide });
+  for (const [y, z] of [[L.y, L.z0], [M.y, M.z0]]) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.36), signMat);
+    sign.position.set(1.25, y + 0.72, z - 0.03);
+    sign.rotation.y = Math.PI;                                                  // faces forward (-Z)
+    g.add(sign);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Mast house machinery: an air-conditioning condenser with two fan grilles on the aft wall,
+// louvred vents high on both side walls, junction boxes and cable conduits running from the
+// house up into the mast. GUESS sizes.
+// -----------------------------------------------------------------------------
+function addMastHouseMachinery(P, c) {
+  const { white, railBlack, lampBody, V, ROOF, HOUSE_TOP, MZ, HW, HD } = c;
+  const aftFace = MZ + HD;                       // -19.0
+  // A/C condenser on four short legs against the aft wall (port side, clear of the stbd ladder)
+  const ax = -1.15, az = aftFace + 0.42;
+  for (const dx of [-0.6, 0.6]) for (const dz of [-0.25, 0.25]) P.tube(railBlack, V(ax + dx, ROOF, az + dz), V(ax + dx, ROOF + 0.25, az + dz), 0.025, 5);
+  P.box(white, 1.4, 0.85, 0.62, ax, ROOF + 0.25 + 0.425, az);
+  for (const dx of [-0.34, 0.34]) {
+    const ring = new THREE.TorusGeometry(0.26, 0.025, 6, 20); ring.translate(ax + dx, ROOF + 0.7, az + 0.32); P.add(railBlack, ring);
+    const hub = new THREE.CylinderGeometry(0.05, 0.05, 0.04, 10); hub.rotateX(Math.PI / 2); hub.translate(ax + dx, ROOF + 0.7, az + 0.32); P.add(railBlack, hub);
+    for (let k = 0; k < 4; k++) {                                  // grille bars
+      const bar = new THREE.BoxGeometry(0.5, 0.012, 0.012);
+      bar.rotateZ((k * Math.PI) / 4);
+      bar.translate(ax + dx, ROOF + 0.7, az + 0.33);
+      P.add(railBlack, bar);
+    }
+  }
+  // pipes from the condenser into the house wall
+  P.tube(railBlack, V(ax + 0.55, ROOF + 0.5, az - 0.31), V(ax + 0.55, ROOF + 0.5, aftFace + 0.02), 0.025, 6);
+  P.tube(railBlack, V(ax + 0.4, ROOF + 0.4, az - 0.31), V(ax + 0.4, ROOF + 0.4, aftFace + 0.02), 0.02, 6);
+  // louvred vents high on both side walls, forward of the side doors
+  for (const s of [-1, 1]) {
+    const x = s * (HW + 0.03), z = MZ - 1.1;
+    P.box(railBlack, 0.04, 0.5, 0.8, x, ROOF + 2.05, z);
+    for (let i = 0; i < 6; i++) {
+      const sl = new THREE.BoxGeometry(0.05, 0.03, 0.74);
+      sl.rotateZ(s * 0.6);
+      sl.translate(x + s * 0.03, ROOF + 1.85 + i * 0.08, z);
+      P.add(white, sl);
+    }
+  }
+  // junction boxes + conduits on the aft wall, conduits running up the wall into the mast column
+  for (const [x, y] of [[0.5, ROOF + 1.6], [1.0, ROOF + 1.2]]) {
+    P.box(white, 0.3, 0.36, 0.14, x, y, aftFace + 0.07);
+    P.box(lampBody, 0.06, 0.06, 0.03, x, y - 0.1, aftFace + 0.15);
+  }
+  for (const x of [0.42, 0.58]) {
+    P.tube(railBlack, V(x, ROOF + 1.78, aftFace + 0.05), V(x, HOUSE_TOP - 0.05, aftFace + 0.05), 0.018, 5);
+    P.tube(railBlack, V(x, HOUSE_TOP - 0.05, aftFace + 0.05), V(x * 0.3, HOUSE_TOP + 0.02, MZ + 0.62), 0.018, 5);
+  }
 }
