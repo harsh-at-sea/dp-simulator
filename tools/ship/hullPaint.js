@@ -144,40 +144,76 @@ function createShellSpeckleTexture(baseHex, seamHex, seed = 42) {
  * Wooden deck planks running fore-and-aft (tiled every ~2 m).
  */
 export function createCargoDeckTexture() {
-  const [canvas, ctx] = makeCanvas(512, 512);
+  // Claude (20 Dec): richer timber deck sheathing — 1024 px tile (about 4.5 m across x 2 m),
+  // 16 planks with their own tone, wood grain, staggered butt joints with bolt plugs, dark caulked
+  // seams, grey weathered patches, rust drips, oil stains and drag scuffs from cargo.
+  const [canvas, ctx] = makeCanvas(1024, 1024);
   const rand = seededRand(108);
-
   ctx.fillStyle = '#6c4931';
-  ctx.fillRect(0, 0, 512, 512);
-
+  ctx.fillRect(0, 0, 1024, 1024);
   const plankCount = 16;
-  const plankW = 512 / plankCount;
+  const plankW = 1024 / plankCount;
   for (let i = 0; i < plankCount; i++) {
     const x = i * plankW;
-    const shade = (rand() - 0.5) * 24;
-    ctx.fillStyle = `rgb(${108 + shade}, ${73 + shade * 0.7}, ${49 + shade * 0.5})`;
-    ctx.fillRect(x, 0, plankW - 1, 512);
-
-    ctx.fillStyle = '#2d1e14';
-    ctx.fillRect(x + plankW - 1, 0, 1, 512);
+    const shade = (rand() - 0.5) * 30;
+    ctx.fillStyle = `rgb(${110 + shade}, ${75 + shade * 0.7}, ${50 + shade * 0.5})`;
+    ctx.fillRect(x, 0, plankW, 1024);
+    // grain: long wavy streaks
+    for (let k = 0; k < 14; k++) {
+      ctx.strokeStyle = `rgba(${rand() > 0.5 ? '40,25,15' : '160,120,85'},${0.08 + rand() * 0.12})`;
+      ctx.lineWidth = 0.8 + rand() * 1.6;
+      const gx = x + 4 + rand() * (plankW - 8);
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      for (let y = 0; y <= 1024; y += 64) ctx.lineTo(gx + Math.sin(y * 0.01 + k) * (1 + rand() * 2), y);
+      ctx.stroke();
+    }
+    // knots
+    if (rand() > 0.5) {
+      ctx.fillStyle = 'rgba(45,28,16,0.45)';
+      ctx.beginPath(); ctx.ellipse(x + plankW / 2, rand() * 1024, 4, 9, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // caulked seam
+    ctx.fillStyle = '#21160e';
+    ctx.fillRect(x + plankW - 2, 0, 2, 1024);
   }
-
-  // Butt joints
-  ctx.strokeStyle = 'rgba(32, 20, 12, 0.45)';
-  ctx.lineWidth = 1.5;
+  // butt joints with two bolt plugs each
   for (let i = 0; i < plankCount; i++) {
     const x = i * plankW;
-    const yJoint = ((i * 137 + 64) % 440) + 36;
-    ctx.beginPath();
-    ctx.moveTo(x, yJoint);
-    ctx.lineTo(x + plankW, yJoint);
-    ctx.stroke();
+    for (const yJoint of [((i * 271 + 128) % 880) + 64, ((i * 271 + 640) % 880) + 64]) {
+      ctx.fillStyle = 'rgba(30,18,10,0.6)';
+      ctx.fillRect(x, yJoint, plankW, 2);
+      ctx.fillStyle = 'rgba(40,26,16,0.7)';
+      for (const dy of [-10, 12]) { ctx.beginPath(); ctx.arc(x + plankW / 2, yJoint + dy, 3, 0, Math.PI * 2); ctx.fill(); }
+    }
   }
-
-  // Subtle speckle
-  ctx.fillStyle = 'rgba(20, 14, 10, 0.12)';
-  for (let i = 0; i < 900; i++) {
-    ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
+  // weathered grey patches (sun + salt)
+  for (let k = 0; k < 10; k++) {
+    const gx = rand() * 1024, gy = rand() * 1024, r = 60 + rand() * 140;
+    const gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+    gr.addColorStop(0, 'rgba(150,140,125,0.22)');
+    gr.addColorStop(1, 'rgba(150,140,125,0)');
+    ctx.fillStyle = gr; ctx.fillRect(gx - r, gy - r, 2 * r, 2 * r);
+  }
+  // oil stains
+  for (let k = 0; k < 6; k++) {
+    const gx = rand() * 1024, gy = rand() * 1024, r = 20 + rand() * 45;
+    const gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
+    gr.addColorStop(0, 'rgba(15,10,8,0.45)');
+    gr.addColorStop(1, 'rgba(15,10,8,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(gx, gy, r, r * 0.6, rand() * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  // drag scuffs (cargo dragged fore-aft)
+  ctx.strokeStyle = 'rgba(200,170,130,0.12)';
+  for (let k = 0; k < 25; k++) {
+    ctx.lineWidth = 1 + rand() * 3;
+    const gx = rand() * 1024, gy = rand() * 1024;
+    ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + (rand() - 0.5) * 20, gy + 80 + rand() * 200); ctx.stroke();
+  }
+  // fine speckle
+  for (let i = 0; i < 4000; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(20,14,10,0.12)' : 'rgba(255,230,200,0.05)';
+    ctx.fillRect(rand() * 1024, rand() * 1024, 2, 2);
   }
 
   const repeatZ = (HULL_DIMS.sternZ - HULL_DIMS.forecastleStepZ) / 2.0; // 2 m tile
