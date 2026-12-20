@@ -575,6 +575,18 @@ export const CONFIG = {
     reflectionMix: 0.72,        // max planar reflection blend on High quality // GUESS
     reflectionDistort: 0.045,   // UV distortion of planar reflection by wave normals // GUESS
     outerRadius: 6000,          // m, flat outer horizon skirt extending into fog
+    // Foam and white horses (Gemini Reply 2)
+    foamBeaufortMinMs: 3.5,     // m/s, wind speed where whitecaps begin to appear // GUESS
+    foamBeaufortFullMs: 17.5,   // m/s, Bft 7+ full breaking sea state // GUESS
+    foamJacobianThresh: 0.72,   // Jacobian below this marks folding/breaking crests // GUESS
+    foamCrestRatio: 1.15,       // crest height / Hs*0.25 ratio for secondary whitecaps // GUESS
+    foamDecayRate: 0.14,        // 1/s, ~7 s decay rate after crest breaks (5-10 s range) // GUESS
+    foamAdvectScale: 0.45,      // m/s scale for foam drift with wind + current // GUESS
+    foamStreakMinMs: 13.9,      // m/s, Bft 7 threshold for long wind-aligned streaks
+    foamStreakStrength: 0.78,   // max intensity of storm foam streaks // GUESS
+    foamCellScaleA: 0.16,       // 1/m, coarse cellular foam tiling // GUESS
+    foamCellScaleB: 0.52,       // 1/m, fine lacy bubble foam tiling // GUESS
+    foamFlashBoost: 0.9,        // lightning flash lift on foam brightness // GUESS
     quality: {
       Low: {
         rings: [                    // Claude: each step must divide the next one (no cracks)

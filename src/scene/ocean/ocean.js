@@ -2,16 +2,16 @@
 // ocean.js — main controller for MV AEMA's ocean system.
 //
 // In simple English:
-// Connects the LOD ring geometry, procedural normal map, wave math,
-// custom shader, and optional planar reflection camera (High quality).
-// Exposes the exact API expected by main.js and atmosphere.js.
+// Connects the LOD ring geometry, procedural normal map and foam maps,
+// wave math, custom shader, and optional planar reflection camera (High
+// quality). Exposes the exact API expected by main.js and atmosphere.js.
 // =============================================================
 
 import * as THREE from 'three';
 import { CONFIG } from '../../config.js';
 import { DEG2RAD } from '../../utils/units.js';
 import { createWaveState } from './waveMath.js';
-import { makeRippleNormalMap } from './oceanTextures.js';
+import { makeRippleNormalMap, makeFoamTextures } from './oceanTextures.js';
 import { buildOceanLodRings } from './oceanGeometry.js';
 import { oceanVertexShader, oceanFragmentShader } from './oceanShader.js';
 
@@ -23,6 +23,7 @@ export function createSea(scene) {
 
   const waveState = createWaveState();
   const normalMap = makeRippleNormalMap(O.normalMapSize, O.normalMapWaves);
+  const foamMap = makeFoamTextures(O.normalMapSize);
 
   // Planar reflection render target (only rendered on High quality + reflection enabled)
   let reflectSize = O.quality.High.reflectionSize;
@@ -58,6 +59,7 @@ export function createSea(scene) {
     uTextureMatrix: { value: textureMatrix },
 
     uNormalMap: { value: normalMap },
+    uFoamMap: { value: foamMap },
     uReflectMap: { value: reflectRT.texture },
     uUseReflection: { value: 0 },
     uReflectionMix: { value: O.reflectionMix },
@@ -73,7 +75,7 @@ export function createSea(scene) {
     uUnderwaterOpacity: { value: UW.surfaceOpacity },
 
     uWindDir: { value: new THREE.Vector2(-0.7, 0.7) },
-    uWindSpeed: { value: 5.0 },
+    uWindSpeed: { value: 7.7 },
     uCurrentVel: { value: new THREE.Vector2(0, 0) },
 
     uDetailScaleA: { value: O.detailScaleA },
@@ -90,6 +92,17 @@ export function createSea(scene) {
     uFoam: { value: 0 },
     uFoamLight: { value: 1 },
     uDarkness: { value: 0 },
+
+    uFoamBeaufortMinMs: { value: O.foamBeaufortMinMs ?? 3.5 },
+    uFoamBeaufortFullMs: { value: O.foamBeaufortFullMs ?? 17.5 },
+    uFoamJacobianThresh: { value: O.foamJacobianThresh ?? 0.72 },
+    uFoamCrestRatio: { value: O.foamCrestRatio ?? 1.15 },
+    uFoamDecayRate: { value: O.foamDecayRate ?? 0.14 },
+    uFoamAdvectScale: { value: O.foamAdvectScale ?? 0.45 },
+    uFoamStreakMinMs: { value: O.foamStreakMinMs ?? 13.9 },
+    uFoamStreakStrength: { value: O.foamStreakStrength ?? 0.78 },
+    uFoamCellScaleA: { value: O.foamCellScaleA ?? 0.16 },
+    uFoamCellScaleB: { value: O.foamCellScaleB ?? 0.52 },
 
     fogColor: { value: new THREE.Color(F.colour) },
     fogNear: { value: F.near },
@@ -191,6 +204,11 @@ export function createSea(scene) {
       waveState.updateChop(windFromDeg, windSpeedMs, Math.max(0.1, lastHs), O.quality[qualityName].chopCount);
       uniforms.uChopCount.value = waveState.getChopCount();
     }
+    if (key === 'foam') {
+      const h = lastHs;                   // Claude: keep the current Hs (was reset to 0)
+      lastHs = -1;
+      setSeaState(Math.max(0, h));
+    }
     if (key === 'reflection') {
       reflectionEnabled = enabled.reflection;
       uniforms.uUseReflection.value = O.quality[qualityName].reflection && reflectionEnabled ? 1 : 0;
@@ -202,7 +220,7 @@ export function createSea(scene) {
     lastHs = Hs;
     const k = Math.min(1, Hs / 6);
     uniforms.uWaterColor.value.copy(calmColour).lerp(stormColour, k).multiplyScalar(1 - 0.85 * darkness);
-    uniforms.uFoam.value = enabled.foam ? Math.max(0, Math.min(1, (Hs - 1.8) / 4)) : 0;
+    uniforms.uFoam.value = enabled.foam ? Math.max(0.05, Math.min(1, (Hs - 0.8) / 4.2)) : 0;
     waveState.updateChop(windFromDeg, windSpeedMs, Hs, O.quality[qualityName].chopCount);
     uniforms.uChopCount.value = waveState.getChopCount();
   }
@@ -215,7 +233,7 @@ export function createSea(scene) {
     uniforms.uFoamLight.value = foamBase();
   }
   function setFlash(f) {
-    uniforms.uFoamLight.value = foamBase() + 0.9 * f;
+    uniforms.uFoamLight.value = foamBase() + (O.foamFlashBoost ?? 0.9) * f;
   }
 
   /**

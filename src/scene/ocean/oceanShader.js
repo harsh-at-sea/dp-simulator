@@ -7,9 +7,9 @@
 //    waves, and computes the surface slope + Jacobian "folding" factor.
 // 2. Fragment shader: blends 3 drifting ripple normal maps, adds Fresnel
 //    sky/planar reflection, sharp sun glitter sparkles, turquoise subsurface
-//    glow through thin crests, whitecaps (kept working from sea.js until
-//    Reply 2), scene fog, night darkening, lightning flash, and underwater
-//    back-side colour when viewed from below.
+//    glow through thin crests, Beaufort-scaled Voronoi/cellular whitecaps,
+//    advected trailing foam, Bft 7+ wind streaks, scene fog, night darkening,
+//    lightning flash, and underwater back-side colour when viewed from below.
 // =============================================================
 
 import { CONFIG } from '../../config.js';
@@ -104,7 +104,7 @@ export const oceanVertexShader = /* glsl */ `
 
     // Cross product of tangents gives exact outward-upward wave normal
     vNormal = normalize(cross(dPdz, dPdx));
-    // Jacobian determinant < 1 where crests pinch/fold (used for whitecaps in Reply 2)
+    // Jacobian determinant < 1 where crests pinch/fold (driving Beaufort whitecaps)
     vJacobian = dPdx.x * dPdz.z - dPdx.z * dPdz.x;
 
     vReflectCoord = uTextureMatrix * vec4(worldP, 1.0);
@@ -117,6 +117,7 @@ export const oceanVertexShader = /* glsl */ `
 
 export const oceanFragmentShader = /* glsl */ `
   uniform sampler2D uNormalMap;
+  uniform sampler2D uFoamMap;
   uniform sampler2D uReflectMap;
   uniform float     uUseReflection;
   uniform float     uReflectionMix;
@@ -146,11 +147,22 @@ export const oceanFragmentShader = /* glsl */ `
   uniform float uFresnelBias;
   uniform float uFresnelPower;
 
-  // Kept for compatibility with sea.js whitecaps until Reply 2 replaces them
   uniform float uWaveAmp;
   uniform float uFoam;
   uniform float uFoamLight;
   uniform float uDarkness;
+  uniform float uWaveFade;     // Claude: was missing here (foam fade with distance uses it)
+
+  uniform float uFoamBeaufortMinMs;
+  uniform float uFoamBeaufortFullMs;
+  uniform float uFoamJacobianThresh;
+  uniform float uFoamCrestRatio;
+  uniform float uFoamDecayRate;
+  uniform float uFoamAdvectScale;
+  uniform float uFoamStreakMinMs;
+  uniform float uFoamStreakStrength;
+  uniform float uFoamCellScaleA;
+  uniform float uFoamCellScaleB;
 
   uniform vec3  fogColor;
   uniform float fogNear;
@@ -228,13 +240,46 @@ export const oceanFragmentShader = /* glsl */ `
     float spec = pow(max(dot(N, H), 0.0), uSunSpecPower);
     col += sunColor * spec * uSunSpecIntensity * (0.4 + 0.6 * fresnel);
 
-    // Legacy whitecaps from sea.js (Reply 2 replaces this with Beaufort + cellular foam)
-    float crest = smoothstep(0.9, 2.2, vWaveHeight / max(0.001, uWaveAmp));
-    float steep = smoothstep(0.08, 0.2, length(vNormal.xz));
-    float streaks = smoothstep(-0.3, 0.6, nA.x + nB.y);
-    float foam = uFoam * max(crest, steep * 0.6) * streaks;
-    col *= 1.0 - 0.3 * uFoam;
-    col = mix(col, vec3(0.86, 0.9, 0.92) * uFoamLight, clamp(foam, 0.0, 0.92));
+    // Beaufort-scaled whitecaps + advected trailing foam + Bft 7+ streaks
+    float bftFactor = smoothstep(uFoamBeaufortMinMs, uFoamBeaufortFullMs, uWindSpeed);
+    float foamFadeDist = 1.0 - smoothstep(450.0, uWaveFade, dist);
+
+    // Advected coordinates drifting downwind + with current
+    vec2 driftOffset = (uWindDir * uFoamAdvectScale * max(1.0, uWindSpeed * 0.25) + uCurrentVel) * uTime;
+    vec2 foamUvA = (vWorldPos.xz - driftOffset) * uFoamCellScaleA;
+    vec2 foamUvB = (vWorldPos.xz - driftOffset * 1.35) * uFoamCellScaleB;
+
+    vec4 cellA = texture2D(uFoamMap, foamUvA);
+    vec4 cellB = texture2D(uFoamMap, foamUvB);
+
+    // Crest folding (Jacobian pinching) + peak elevation
+    float foldFoam = smoothstep(1.0, uFoamJacobianThresh, vJacobian);
+    float crestFoam = smoothstep(uFoamCrestRatio, uFoamCrestRatio + 1.15, vWaveHeight / max(0.08, uWaveAmp));
+    float steepFoam = smoothstep(0.12, 0.32, length(vNormal.xz)) * 0.45;
+    float breakingMask = clamp(max(foldFoam, max(crestFoam, steepFoam)), 0.0, 1.0);
+
+    // Trailing foam persists over ~5-10 s via slow phase-advected decay mask
+    float trailWave = 0.5 + 0.5 * sin(dot(vWorldPos.xz - driftOffset * 0.6, uWindDir) * 0.14 - uTime * uFoamDecayRate);
+    float trailingFoam = breakingMask * mix(0.25, 0.85, trailWave) * cellB.g;
+
+    // Lacy cellular breakup (bright core, broken edges)
+    float laceMask = smoothstep(0.22, 0.82, cellA.r * 0.65 + cellB.g * 0.55);
+    float whitecap = uFoam * bftFactor * foamFadeDist * clamp(breakingMask * laceMask * 1.35 + trailingFoam * 0.55, 0.0, 1.0);
+
+    // Long wind-aligned streaks at Bft 7+ (wind >= ~13.9 m/s)
+    vec2 windPerp = vec2(-uWindDir.y, uWindDir.x);
+    float alongCoord = dot(vWorldPos.xz - driftOffset * 1.5, uWindDir) * 0.028;
+    float acrossCoord = dot(vWorldPos.xz - driftOffset * 1.5, windPerp) * 0.42;
+    vec4 streakSample = texture2D(uFoamMap, vec2(alongCoord, acrossCoord));
+    float bft7Factor = smoothstep(uFoamStreakMinMs, uFoamStreakMinMs + 10.0, uWindSpeed);
+    float streaks = bft7Factor * uFoamStreakStrength * foamFadeDist * smoothstep(0.45, 0.88, streakSample.b * cellB.g);
+
+    float totalFoam = clamp(max(whitecap, streaks), 0.0, 0.94);
+
+    // Darken water slightly in heavy foam/storm and apply night/flash foam lighting
+    col *= 1.0 - 0.28 * uFoam;
+    vec3 foamCol = vec3(0.88, 0.92, 0.95) * uFoamLight * mix(0.76, 1.0, laceMask);
+    col = mix(col, foamCol, totalFoam);
 
     // Scene linear fog matching the rest of the simulator
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
