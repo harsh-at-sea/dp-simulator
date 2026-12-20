@@ -168,11 +168,15 @@ function buildDeckhouse(mats, accWindowGlassMat) {
   cheekAft.position.set(stbdX - recessDepth * 0.5, recessFloorY + recessH * 0.5, -2.58);
   group.add(cheekAft);
 
+  // Claude fix: the aft face started at the bulwark top (y 3.1), leaving a 1.1 m gap
+  // above the cargo deck (y 2.0) so the deckhouse looked like it was floating. It now
+  // stands on the cargo deck and reaches the inner faces of the side walls.
+  const aftCapBottomY = HULL_DIMS.cargoDeckY;
   const aftCap = new THREE.Mesh(
-    new THREE.BoxGeometry(portHalfB * 1.9, topDeckY - bulwarkTopY, 1.0),
+    new THREE.BoxGeometry((portHalfB - 0.28) * 2, topDeckY - aftCapBottomY, 1.0),
     mats.hullRed
   );
-  aftCap.position.set(0, bulwarkTopY + (topDeckY - bulwarkTopY) * 0.5, -2.0);
+  aftCap.position.set(0, aftCapBottomY + (topDeckY - aftCapBottomY) * 0.5, -2.0);
   aftCap.castShadow = true;
   group.add(aftCap);
 

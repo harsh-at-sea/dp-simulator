@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { createAccommodation } from './accommodation.js';
 import { createBridge } from './bridge.js';
 import { addAccommodationDetails } from './accommodationDetails.js';
+import { addBridgeDetails } from './bridgeDetails.js';
 
 /**
  * Creates the 'superstructure' group with accommodation, deckhouse,
- * wheelhouse/bridge, floodlight markers, and accommodation details.
+ * wheelhouse/bridge, floodlight markers, and accommodation/bridge details.
  */
 export function createSuperstructure() {
   const group = new THREE.Group();
@@ -24,6 +25,7 @@ export function createSuperstructure() {
   group.add(createAccommodation());
   group.add(createBridge());
   addAccommodationDetails(group);
+  addBridgeDetails(group);
 
   return group;
 }
