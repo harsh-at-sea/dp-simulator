@@ -180,9 +180,9 @@ function createHandrailSegment(length, h, mats, postsCount = 4) {
 export function createSubseaCrane({
   // Claude (20 Dec, Harsh): booms and pedestal about 15 % shorter, the crane looked too big
   // on the 80 m ship. House, cab and ladders keep their size (they are sized for people).
-  pedestalHeight = 3.5, // GUESS (was 4.0)
-  mainBoomLength = 14.5, // GUESS (was 17.0)
-  jibLength = 10.0, // GUESS (was 12.0)
+  pedestalHeight = 3.0, // GUESS (was 4.0, then 3.5)
+  mainBoomLength = 12.5, // GUESS (was 17.0, then 14.5) — Harsh 20 Dec: smaller again
+  jibLength = 8.5, // GUESS (was 12.0, then 10.0)
   slewAngle = 0,
   mainBoomPitch = 0.06, // Slight upward tilt to clear boom rest
   jibFoldAngle = -2.7, // Folded back underneath main boom (Claude: -2.55 put the jib tip below the deck)
