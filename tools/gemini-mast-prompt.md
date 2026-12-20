@@ -26,11 +26,10 @@ DP sensors (markers exactly at these points, the visible part built around them)
 - 'dgps1' (x -3.1, y 21.75, z -21.0) and 'dgps2' (x +3.1, y 21.75, z -21.0): GNSS antennas (white mushroom domes on short poles) on the yard-arm ends, at least 6 m apart.
 - 'anemo1' (x -1.1, y 26.75, z -21.0) and 'anemo2' (x +1.1, y 26.75, z -21.0): ultrasonic or cup anemometers on the top cross bar; each has a child group 'cups' (3 cups on arms) that spins. These must be the HIGHEST things on the ship apart from the mast pole tip, so the wind is not shadowed.
 - 'fanbeam' (x 0, y 17.15, z -29.9): Fanbeam laser at the FRONT edge of the roof on a short pedestal, clear view forward and to both sides (nothing in front of it), child group 'head' (the scanning head that pans).
-- 'radar1' (x 0, y 19.75, z -21.9): X-band scanner, 2.4 m open array on its turning unit on the mast radar platform; child group 'antenna' turns about Y.
+- 'radar1' (x 0, y 19.75, z -22.6): X-band scanner, 2.4 m open array on its turning unit on the mast radar platform (the platform must reach about 2.3 m forward of the mast so the 1.2 m sweep radius clears the mast); child group 'antenna' turns about Y.
 - 'radar2' (x 0, y 17.75, z -13.5): S-band scanner, 3.6 m open array on a pedestal on the aft part of the roof; child 'antenna'. Its sweep circle must not hit the mast or anything else.
 Navigation lights (COLREG; lamp housings visible, markers at the lamp centres):
 - 'mastheadFwd' (x 0, y 23.0, z -21.25) on the mast front, white, 225° arc ahead.
-- 'mastheadAft' (x 0, y 25.6, z -9.0): a second, higher masthead light aft (the ship is longer than 50 m, so two are needed and the aft one is at least 4.5 m higher — GUESS position); build a small light post or short aft mast for it.
 - RAM all-round lights (restricted in ability to manoeuvre, shown on DP) on the mast's AFT face, 2 m apart vertically: 'ramTop' red (x 0, y 25.4, z -20.7), 'ramMid' white (x 0, y 23.4, z -20.7), 'ramBottom' red (x 0, y 21.4, z -20.7).
 - 'dpAlertLamps' (x -6.8, y 17.0, z -29.0): the green / yellow / red DP status lamp column on the front port corner of the roof, visible from the cargo deck and from outside.
 - Existing 'sidelightPort' / 'sidelightStbd' stay where they are (bridge wings).
@@ -51,6 +50,6 @@ Mast, yard arm and platforms, top cross bar, dgps1/2, anemo1/2 with 'cups', rada
 ======================================================================
 REPLY 2 — LIGHTS + REST OF THE ROOF (monkeyIsland.js)
 ======================================================================
-mastheadFwd, aft light post with mastheadAft, ramTop/Mid/Bottom, dpAlertLamps column, whistle, standardCompass, radar2 pedestal with 'antenna', radomes, whip antennas, exhaust casings, roof handrails and walkways, searchlights, floodlights, cable trays.
+mastheadFwd, ramTop/Mid/Bottom, dpAlertLamps column, whistle, standardCompass, radar2 pedestal with 'antenna', radomes, whip antennas, exhaust casings, roof handrails and walkways, searchlights, floodlights, cable trays.
 
 Start with REPLY 1 only.
