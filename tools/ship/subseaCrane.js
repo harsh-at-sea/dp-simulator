@@ -22,6 +22,26 @@ function prepForMerge(geom) {
   return g;
 }
 
+function createLabelTexture(text, bgHex = '#f3efe6', fgHex = '#14171c') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = fgHex;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 496, 144);
+  ctx.fillStyle = fgHex;
+  ctx.font = 'bold 68px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 84);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Builds a tapered box-section boom plate assembly along -Z from z=0 to z=-length.
  */
@@ -173,22 +193,19 @@ export function createSubseaCrane({
   crane.name = 'subseaCrane';
 
   // ---------------------------------------------------------------------------
-  // 1. RED CYLINDRICAL PEDESTAL + PLATFORM + LADDER
+  // 1. RED CYLINDRICAL PEDESTAL + PLATFORM + CAGED LADDER
   // ---------------------------------------------------------------------------
   const pedR = 1.35; // GUESS
   const pedParts = [];
 
-  // Base flange
   const baseFlange = new THREE.CylinderGeometry(pedR * 1.18, pedR * 1.24, 0.24, 32);
   baseFlange.translate(0, 0.12, 0);
   pedParts.push(prepForMerge(baseFlange));
 
-  // Main column
   const pedCol = new THREE.CylinderGeometry(pedR * 0.96, pedR, pedestalHeight - 0.24, 32);
   pedCol.translate(0, 0.24 + (pedestalHeight - 0.24) * 0.5, 0);
   pedParts.push(prepForMerge(pedCol));
 
-  // Top slew flange
   const topFlange = new THREE.CylinderGeometry(pedR * 1.12, pedR * 1.04, 0.22, 32);
   topFlange.translate(0, pedestalHeight - 0.11, 0);
   pedParts.push(prepForMerge(topFlange));
@@ -197,6 +214,16 @@ export function createSubseaCrane({
   pedestalMesh.castShadow = true;
   pedestalMesh.receiveShadow = true;
   crane.add(pedestalMesh);
+
+  // Red/yellow hazard bands at the pedestal base
+  for (const yBand of [0.36, 0.62]) {
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(pedR * 1.02, pedR * 1.03, 0.14, 32, 1, true),
+      mats.safetyYellow
+    );
+    band.position.y = yBand;
+    crane.add(band);
+  }
 
   // Bolt ring around base flange (InstancedMesh)
   const boltCount = 36;
@@ -213,7 +240,7 @@ export function createSubseaCrane({
   bolts.instanceMatrix.needsUpdate = true;
   crane.add(bolts);
 
-  // Circular inspection platform around pedestal
+  // Circular inspection platform around pedestal with grating & handrails
   const platY = pedestalHeight - 0.75;
   const platOuterR = pedR + 1.15;
   const ringShape = new THREE.Shape();
@@ -229,11 +256,10 @@ export function createSubseaCrane({
   });
   platGeom.rotateX(Math.PI / 2);
   platGeom.translate(0, platY + 0.12, 0);
-  const platform = new THREE.Mesh(platGeom, mats.craneCream);
+  const platform = new THREE.Mesh(platGeom, mats.darkSteel);
   platform.castShadow = true;
   crane.add(platform);
 
-  // Platform handrails (segmented arc)
   const railSegs = 12;
   for (let i = 0; i < railSegs; i++) {
     const a0 = (i / railSegs) * Math.PI * 2;
@@ -246,14 +272,15 @@ export function createSubseaCrane({
     crane.add(rail);
   }
 
-  // Vertical access ladder + circular hatch on inboard/aft side
+  // Caged access ladder from deck to platform + pedestal access door
   const ladderGroup = new THREE.Group();
-  const rungCount = 12;
+  const ladderH = platY + 0.12;
+  const rungCount = 11;
   const rungGeom = new THREE.CylinderGeometry(0.018, 0.018, 0.45, 6);
   rungGeom.rotateZ(Math.PI / 2);
   const rungs = new THREE.InstancedMesh(rungGeom, mats.darkSteel, rungCount);
   for (let i = 0; i < rungCount; i++) {
-    dummy.position.set(0, 0.35 + i * 0.3, 0);
+    dummy.position.set(0, 0.3 + i * ((ladderH - 0.4) / rungCount), 0);
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
     rungs.setMatrixAt(i, dummy.matrix);
@@ -261,20 +288,28 @@ export function createSubseaCrane({
   rungs.instanceMatrix.needsUpdate = true;
   ladderGroup.add(rungs);
   for (const sx of [-0.22, 0.22]) {
-    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, pedestalHeight - 0.5, 6), mats.darkSteel);
-    st.position.set(sx, (pedestalHeight - 0.5) * 0.5, 0.08);
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, ladderH, 6), mats.darkSteel);
+    st.position.set(sx, ladderH * 0.5, 0.08);
     ladderGroup.add(st);
   }
+  // Safety cage hoops
+  const hoopParts = [];
+  for (let h = 1.2; h <= ladderH - 0.2; h += 0.55) {
+    const hoop = new THREE.TorusGeometry(0.32, 0.018, 6, 14, Math.PI);
+    hoop.translate(0, h, 0.08);
+    hoopParts.push(prepForMerge(hoop));
+  }
+  ladderGroup.add(new THREE.Mesh(mergeGeometries(hoopParts, false), mats.darkSteel));
   ladderGroup.position.set(0, 0, pedR + 0.12);
   crane.add(ladderGroup);
 
-  const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 20), mats.darkSteel);
-  hatch.rotation.x = Math.PI / 2;
-  hatch.position.set(pedR + 0.02, 1.5, 0);
-  crane.add(hatch);
+  const pedDoor = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.55, 0.1), mats.darkSteel);
+  pedDoor.position.set(pedR + 0.02, 1.15, 0);
+  pedDoor.rotation.y = Math.PI / 2;
+  crane.add(pedDoor);
 
   // ---------------------------------------------------------------------------
-  // 2. SLEWING HOUSE ('slew') — pivot at slew bearing centre
+  // 2. SLEWING HOUSE ('slew') + REAR WINCH CASING + CAB
   // ---------------------------------------------------------------------------
   const slew = new THREE.Group();
   slew.name = 'slew';
@@ -282,7 +317,7 @@ export function createSubseaCrane({
   slew.rotation.y = slewAngle;
   crane.add(slew);
 
-  // Slew bearing ring
+  // Slew ring + gear rim + bolted ring (InstancedMesh)
   const slewRing = new THREE.Mesh(
     new THREE.CylinderGeometry(pedR * 1.14, pedR * 1.14, 0.45, 32),
     mats.darkSteel
@@ -290,7 +325,22 @@ export function createSubseaCrane({
   slewRing.position.y = 0.225;
   slew.add(slewRing);
 
-  // Machinery housing
+  const slewBolts = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.026, 0.026, 0.07, 6),
+    mats.craneCream,
+    32
+  );
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    dummy.position.set(Math.cos(a) * pedR * 1.15, 0.47, Math.sin(a) * pedR * 1.15);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    slewBolts.setMatrixAt(i, dummy.matrix);
+  }
+  slewBolts.instanceMatrix.needsUpdate = true;
+  slew.add(slewBolts);
+
+  // Machinery housing + roof hatches + anti-collision light
   const houseW = 2.7;
   const houseH = 2.5;
   const houseL = 3.6;
@@ -299,7 +349,19 @@ export function createSubseaCrane({
   house.castShadow = true;
   slew.add(house);
 
-  // Operator cab (angled forward-starboard side, matching reference photos)
+  const roofHatch = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.95), mats.darkSteel);
+  roofHatch.position.set(-0.6, 0.45 + houseH + 0.07, 0.25);
+  const beaconMat = new THREE.MeshStandardMaterial({
+    color: 0xff3b30,
+    emissive: 0xff2d20,
+    emissiveIntensity: 0.85,
+    roughness: 0.2,
+  });
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.26, 12), beaconMat);
+  beacon.position.set(0.65, 0.45 + houseH + 0.13, 0.45);
+  slew.add(roofHatch, beacon);
+
+  // Operator cab (framed windows, wipers, door, sunshade, operator seat + joystick armrests)
   const cab = new THREE.Group();
   cab.position.set(houseW * 0.5 + 0.65, 1.55, -0.85);
   const cabBody = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.85, 1.65), mats.craneCream);
@@ -310,7 +372,28 @@ export function createSubseaCrane({
   cabGlass.position.set(0.02, 0.15, 0);
   cab.add(cabGlass);
 
-  // Cab lower catwalk & rail
+  const sunshade = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.07, 0.52), mats.darkSteel);
+  sunshade.position.set(0.04, 0.82, -0.82);
+  cab.add(sunshade);
+
+  const cabWiper = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.04), mats.darkSteel);
+  cabWiper.position.set(0.04, 0.14, -0.85);
+  cabWiper.rotation.z = 0.18;
+  cab.add(cabWiper);
+
+  // Operator seat & joystick armrests visible inside cab
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.52, 0.5), mats.rubber);
+  seat.position.set(0.02, -0.15, 0.1);
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.34), mats.darkSteel);
+  armL.position.set(-0.26, 0.08, -0.04);
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.34), mats.darkSteel);
+  armR.position.set(0.3, 0.08, -0.04);
+  cab.add(seat, armL, armR);
+
+  const cabDoor = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.45, 0.72), mats.darkSteel);
+  cabDoor.position.set(-0.74, -0.12, 0.25);
+  cab.add(cabDoor);
+
   const cabDeck = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 2.1), mats.craneCream);
   cabDeck.position.set(0.1, -0.95, 0);
   cab.add(cabDeck);
@@ -320,34 +403,50 @@ export function createSubseaCrane({
   cab.add(cabRail);
   slew.add(cab);
 
-  // Rear winch platform + knee braces
-  const winchDeckY = 3.35;
-  const winchDeck = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.18, 3.4), mats.craneCream);
-  winchDeck.position.set(0, winchDeckY, 2.35);
-  winchDeck.castShadow = true;
-  slew.add(winchDeck);
+  // Rear winch casing (moved off the top of the crane house, with louvred vents, door & rail)
+  const winchDeckY = 2.75; // GUESS lower rear deck behind the house
+  const winchCasing = new THREE.Group();
+  winchCasing.name = 'rearWinchCasing';
+  winchCasing.position.set(0, winchDeckY, 3.05);
 
-  for (const sx of [-1.45, 1.45]) {
-    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 3.2), mats.craneCream);
-    strut.position.set(sx, winchDeckY - 1.1, 2.0);
-    strut.rotation.x = 0.65;
+  const casingBody = new THREE.Mesh(new THREE.BoxGeometry(3.75, 2.35, 2.75), mats.craneCream);
+  casingBody.position.set(0, 1.18, 0);
+  casingBody.castShadow = true;
+  winchCasing.add(casingBody);
+
+  // Louvred vents & access door on rear casing
+  for (const sx of [-1.25, 1.25]) {
+    const louvre = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.12), mats.darkSteel);
+    louvre.position.set(sx, 1.45, 1.38);
+    winchCasing.add(louvre);
+  }
+  const casingDoor = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.65, 0.12), mats.darkSteel);
+  casingDoor.position.set(0, 0.88, 1.38);
+  winchCasing.add(casingDoor);
+
+  const casingRail = createHandrailSegment(3.65, 1.0, mats, 5);
+  casingRail.position.set(0, 2.36, 1.32);
+  winchCasing.add(casingRail);
+  slew.add(winchCasing);
+
+  // Claude fix: the knee braces stood outside the house sides (x ±1.45, house is ±1.35) and
+  // their lower ends hung in the air behind the house. Now each brace runs from the house rear
+  // wall (z 2.15, y 1.0) up to the underside of the casing's overhang (z 4.2).
+  for (const sx of [-1.15, 1.15]) {
+    const a = new THREE.Vector3(sx, 1.0, 2.15);
+    const b = new THREE.Vector3(sx, winchDeckY, 4.2);
+    const d = new THREE.Vector3().subVectors(b, a);
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, d.length(), 0.16), mats.craneCream);
+    strut.position.addVectors(a, b).multiplyScalar(0.5);
+    strut.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
     slew.add(strut);
   }
 
-  // Winch deck perimeter rails
-  const rearRail = createHandrailSegment(3.7, 1.05, mats, 5);
-  rearRail.position.set(0, winchDeckY + 0.09, 4.02);
-  slew.add(rearRail);
-  for (const sx of [-1.85, 1.85]) {
-    const sideRail = createHandrailSegment(3.3, 1.05, mats, 4);
-    sideRail.rotation.y = Math.PI / 2;
-    sideRail.position.set(sx, winchDeckY + 0.09, 2.35);
-    slew.add(sideRail);
-  }
-
-  // Main hoist drum + auxiliary drum
+  // Main hoist drum (wire follows mainDrum.position automatically) + fleeting/spooling guide
   const mainDrum = new THREE.Mesh(createWinchDrumGeometry(0.72, 1.6, 1.02), mats.darkSteel);
-  mainDrum.position.set(0, winchDeckY + 1.15, 2.45);
+  // Claude fix: z 2.45 left the drum half outside the casing's front face (casing z 1.68..4.43);
+  // at 2.75 it is fully inside and the wire leaves through the casing front.
+  mainDrum.position.set(0, winchDeckY + 1.15, 2.75);
   mainDrum.castShadow = true;
   slew.add(mainDrum);
 
@@ -356,18 +455,31 @@ export function createSubseaCrane({
   wireCoil.position.copy(mainDrum.position);
   slew.add(wireCoil);
 
+  const spoolGuide = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.14, 0.24), mats.safetyYellow);
+  spoolGuide.position.set(0, winchDeckY + 1.78, 1.85);
+  slew.add(spoolGuide);
+
   const auxDrum = new THREE.Mesh(createWinchDrumGeometry(0.42, 1.0, 0.65), mats.darkSteel);
-  auxDrum.position.set(0, winchDeckY + 0.72, 0.95);
+  auxDrum.position.set(1.32, winchDeckY + 0.72, 3.6); // Claude fix: was outside the casing, on the house roof
   slew.add(auxDrum);
 
-  // SWL plate mounted on slew house side
+  // "AEMA" & SWL plates on slewing house
+  const aemaTex = createLabelTexture('AEMA', '#f2f4f7', '#b8291e');
+  const aemaPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.35, 0.42),
+    new THREE.MeshStandardMaterial({ map: aemaTex, roughness: 0.4 })
+  );
+  aemaPlate.position.set(houseW * 0.5 + 0.02, 2.35, 0.55);
+  aemaPlate.rotation.y = Math.PI / 2;
+  slew.add(aemaPlate);
+
   const swlPlate = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), mats.swlPlate);
   swlPlate.position.set(-houseW * 0.5 - 0.02, 2.3, 0.2);
   swlPlate.rotation.y = -Math.PI / 2;
   slew.add(swlPlate);
 
   // ---------------------------------------------------------------------------
-  // 3. MAIN BOOM ('mainBoom') — pivot at boom foot pin
+  // 3. MAIN BOOM ('mainBoom') — seams, lugs, hose bundles, walkway, floodlights
   // ---------------------------------------------------------------------------
   const boomFootPos = new THREE.Vector3(0, 3.35, -1.25);
   const mainBoom = new THREE.Group();
@@ -389,11 +501,58 @@ export function createSubseaCrane({
   boomMesh.receiveShadow = true;
   mainBoom.add(boomMesh);
 
+  // Plate seams & lifting lugs along main boom
+  const boomDetailParts = [];
+  const clampParts = [];
+  for (let z = -2.4; z > -mainBoomLength + 1.0; z -= 2.4) {
+    const seam = new THREE.BoxGeometry(1.32, 1.55, 0.04);
+    seam.translate(0, 0, z);
+    boomDetailParts.push(prepForMerge(seam));
+  }
+  for (const zLug of [-3.5, -9.5]) {
+    for (const sx of [-0.68, 0.68]) {
+      const lug = new THREE.BoxGeometry(0.1, 0.36, 0.32);
+      lug.translate(sx, 0.92, zLug);
+      boomDetailParts.push(prepForMerge(lug));
+    }
+  }
+  // Hydraulic hose bundle + clamps every ~1 m
+  const hoseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.74, -0.35, -0.4),
+    new THREE.Vector3(-0.62, -0.25, -mainBoomLength * 0.5),
+    new THREE.Vector3(-0.5, -0.15, -mainBoomLength + 0.5),
+  ]);
+  const hoseBundle = new THREE.Mesh(
+    new THREE.TubeGeometry(hoseCurve, 28, 0.075, 8, false),
+    mats.rubber
+  );
+  mainBoom.add(hoseBundle);
+  for (let z = -1.2; z > -mainBoomLength + 0.8; z -= 1.05) {
+    const cl = new THREE.BoxGeometry(0.24, 0.24, 0.07);
+    cl.translate(-0.62, -0.25, z);
+    clampParts.push(prepForMerge(cl));
+  }
+  mainBoom.add(new THREE.Mesh(mergeGeometries(boomDetailParts, false), mats.darkSteel));
+  mainBoom.add(new THREE.Mesh(mergeGeometries(clampParts, false), mats.safetyYellow));
+
   // Top walkway handrail along main boom
   const boomWalkRail = createHandrailSegment(mainBoomLength * 0.86, 0.95, mats, 10);
   boomWalkRail.rotation.y = Math.PI / 2;
   boomWalkRail.position.set(0, 1.45, -mainBoomLength * 0.45);
   mainBoom.add(boomWalkRail);
+
+  // 2 floodlights under main boom
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: 0xffd166,
+    emissiveIntensity: 0.55,
+    roughness: 0.25,
+  });
+  for (const zFl of [-5.2, -10.4]) {
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.28), lampMat);
+    fl.position.set(0, -0.78, zFl);
+    mainBoom.add(fl);
+  }
 
   // Yellow/black hazard band near boom tip
   const boomBand = new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.15, 0.55), mats.hazardStripe);
@@ -406,11 +565,10 @@ export function createSubseaCrane({
   tipSheave.position.set(0, 0.15, -mainBoomLength);
   mainBoom.add(tipSheave);
 
-  // Luffing hydraulic ram: cylinder pinned to a lug on the house front, rod pinned under the boom.
-  // (Claude fix: the original rod ended inside the house.) aimLuffRam() keeps it joined when the boom moves.
-  const luffAnchor = new THREE.Vector3(0, 1.0, -1.6);          // lug on the house front, slew coordinates
-  const luffAttachLocal = new THREE.Vector3(0, -0.85, -5.5);   // pin under the main boom, boom coordinates (GUESS)
-  const luffLen0 = 5.6;                                         // m, ram length in the parked pose (about)
+  // Luffing hydraulic ram (kept as-is, re-aimed in update())
+  const luffAnchor = new THREE.Vector3(0, 1.0, -1.6);
+  const luffAttachLocal = new THREE.Vector3(0, -0.85, -5.5); // GUESS
+  const luffLen0 = 5.6;
   const luffGroup = new THREE.Group();
   luffGroup.name = 'luffRam';
   luffGroup.position.copy(luffAnchor);
@@ -425,11 +583,11 @@ export function createSubseaCrane({
     tmpV.copy(luffAttachLocal).applyQuaternion(mainBoom.quaternion).add(mainBoom.position).sub(luffAnchor);
     const len = tmpV.length();
     luffGroup.quaternion.setFromUnitVectors(upY, tmpV.normalize());
-    luffRod.position.y = len - luffRodLen * 0.5;                 // the rod slides out of the cylinder
+    luffRod.position.y = len - luffRodLen * 0.5;
   }
 
   // ---------------------------------------------------------------------------
-  // 4. KNUCKLE JIB ('jib') — pivot at knuckle pin on boom tip
+  // 4. KNUCKLE JIB ('jib') + CAMERA & LAMP AT TIP
   // ---------------------------------------------------------------------------
   const jib = new THREE.Group();
   jib.name = 'jib';
@@ -449,17 +607,20 @@ export function createSubseaCrane({
   jibMesh.castShadow = true;
   jib.add(jibMesh);
 
-  // Knuckle hydraulic ram (mounted along upper face of jib)
   const jibRam = createHydraulicRam(3.6, 0.18, 0.11, mats);
   jibRam.position.set(0, 0.72, -0.4);
   jibRam.rotation.x = 0.08;
   jib.add(jibRam);
 
+  const tipCam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.34), mats.darkSteel);
+  tipCam.position.set(-0.36, 0.28, -jibLength + 0.35);
+  const tipLamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.14), lampMat);
+  tipLamp.position.set(0.36, 0.28, -jibLength + 0.35);
+  jib.add(tipCam, tipLamp);
+
   // ---------------------------------------------------------------------------
-  // 5. HOOK BLOCK + WIRE + 'hookPoint' MARKER
+  // 5. HOOK BLOCK + SWIVEL + SAFETY LATCH + 'hookPoint' MARKER
   // ---------------------------------------------------------------------------
-  // 'hookHang' sits at the jib tip sheave and is turned every frame so the block hangs straight down
-  // (Claude fix: the original block was fixed to the jib, so with the jib folded the hook pointed up)
   const hookHang = new THREE.Group();
   hookHang.name = 'hookHang';
   hookHang.position.set(0, 0, -jibLength + 0.3);
@@ -469,18 +630,20 @@ export function createSubseaCrane({
   hookBlock.position.set(0, -(hookDrop + 0.5), 0);
   hookHang.add(hookBlock);
 
-  const cheekGeom = new THREE.BoxGeometry(0.55, 0.95, 0.14);
-  const cheekL = new THREE.Mesh(cheekGeom, mats.craneCream);
+  // Yellow/black striped sheave block cheeks + swivel eye
+  const cheekGeom = new THREE.BoxGeometry(0.58, 0.86, 0.16);
+  const cheekL = new THREE.Mesh(cheekGeom, mats.hazardStripe);
   cheekL.position.x = -0.22;
-  const cheekR = new THREE.Mesh(cheekGeom, mats.craneCream);
+  const cheekR = new THREE.Mesh(cheekGeom, mats.hazardStripe);
   cheekR.position.x = 0.22;
-  hookBlock.add(cheekL, cheekR);
+  const swivel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.22, 12), mats.darkSteel);
+  swivel.position.y = 0.52;
+  hookBlock.add(cheekL, cheekR, swivel);
 
   const blockSheave = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.22, 16), mats.darkSteel);
   blockSheave.rotation.z = Math.PI / 2;
   hookBlock.add(blockSheave);
 
-  // Curved hook (Lathe-like arc via TubeGeometry)
   const hookCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, -0.45, 0),
     new THREE.Vector3(0, -0.82, 0.08),
@@ -489,36 +652,39 @@ export function createSubseaCrane({
     new THREE.Vector3(0, -0.74, -0.28),
   ]);
   const hookMesh = new THREE.Mesh(new THREE.TubeGeometry(hookCurve, 18, 0.11, 10, false), mats.darkSteel);
-  hookBlock.add(hookMesh);
+  const latch = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.04), mats.safetyYellow);
+  latch.position.set(0, -0.78, -0.12);
+  latch.rotation.x = 0.52;
+  hookBlock.add(hookMesh, latch);
 
-  // (Claude: the single short wire stub that was here is replaced by the full running wire below)
-
-  // Exact marker point at bottom of hook
   const hookPoint = new THREE.Object3D();
   hookPoint.name = 'hookPoint';
   hookPoint.position.set(0, -1.12, -0.18);
   hookBlock.add(hookPoint);
 
   // ---------------------------------------------------------------------------
-  // 6. BOOM REST ('boomRest') — child group on deck supporting parked boom/jib
+  // 6. BOOM REST ('boomRest') — A-frame post + rubber saddle + lashing
   // ---------------------------------------------------------------------------
   const boomRest = new THREE.Group();
   boomRest.name = 'boomRest';
-  // Claude fix: find where the folded jib's underside really is (70 % along the jib) and stand the rest there.
-  // Folded by about 146 deg, the jib's local +Y side faces down.
   crane.updateMatrixWorld(true);
-  const jibH70 = 1.18 + (0.68 - 1.18) * 0.7;                  // jib depth at 70 % (from the jib sizes below)
+  const jibH70 = 1.18 + (0.68 - 1.18) * 0.7;
   const restTop = jib.localToWorld(new THREE.Vector3(0, jibH70 * 0.5, -jibLength * 0.7));
   boomRest.position.set(restTop.x, 0, restTop.z);
   crane.add(boomRest);
 
-  const restH = Math.max(1, restTop.y - 0.36);               // leg height so the saddle top meets the jib
+  const restH = Math.max(1, restTop.y - 0.36);
   const legGeoms = [];
   for (const sx of [-0.62, 0.62]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, restH, 0.34), mats.craneCream);
     leg.position.set(sx, restH * 0.5, 0);
     leg.castShadow = true;
     boomRest.add(leg);
+
+    const aBrace = new THREE.BoxGeometry(0.14, restH * 0.75, 0.14);
+    aBrace.rotateZ(sx > 0 ? 0.24 : -0.24);
+    aBrace.translate(sx * 0.65, restH * 0.42, 0.32);
+    legGeoms.push(prepForMerge(aBrace));
 
     const gusset = new THREE.BoxGeometry(0.14, 1.2, 0.7);
     gusset.translate(sx, 0.6, 0);
@@ -527,38 +693,34 @@ export function createSubseaCrane({
   const gussetMesh = new THREE.Mesh(mergeGeometries(legGeoms, false), mats.darkSteel);
   boomRest.add(gussetMesh);
 
-  // Saddle cradle with hazard stripe
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.28, 0.65), mats.hazardStripe);
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.28, 0.68), mats.hazardStripe);
   saddle.position.set(0, restH + 0.08, 0);
-  boomRest.add(saddle);
+  const rubberPad = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.08, 0.72), mats.rubber);
+  rubberPad.position.set(0, restH + 0.24, 0);
+  const lashing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 20), mats.safetyYellow);
+  lashing.rotation.y = Math.PI / 2;
+  lashing.position.set(0, restH + 0.55, 0);
+  boomRest.add(saddle, rubberPad, lashing);
 
   // ---------------------------------------------------------------------------
-  // 7. RUNNING WIRE (Claude, 20 Dec 2026)
+  // 7. RUNNING WIRE (preserved — follows mainDrum.position automatically)
   // ---------------------------------------------------------------------------
-  // Real reeving of a knuckle-boom crane: main winch drum -> heel sheave on top of the main
-  // boom root -> along the top of the main boom -> over the boom-tip sheave -> along the jib
-  // face -> jib-tip sheave -> two falls down to the hook block sheave.
-  // The wire runs 0.3 m to starboard of the centre line so it clears the walkway rail and the
-  // knuckle ram. Each straight piece is a unit cylinder that update() stretches between points.
   const WIRE_X = 0.3;
-  const WIRE_R = 0.03;                                   // 60 mm wire rope (GUESS)
+  const WIRE_R = 0.03; // GUESS
   const sheaveGeo = new THREE.CylinderGeometry(1, 1, 0.16, 18);
-  sheaveGeo.rotateZ(Math.PI / 2);                        // sheave axle across the boom (along X)
+  sheaveGeo.rotateZ(Math.PI / 2);
   function addSheave(parent, x, y, z, r) {
     const m = new THREE.Mesh(sheaveGeo, mats.darkSteel);
-    m.scale.set(1, r, r);                                // after rotateZ the radius lies in Y and Z
+    m.scale.set(1, r, r);
     m.position.set(x, y, z);
     parent.add(m);
     return m;
   }
-  // heel sheave on a bracket above the main boom root
   addSheave(mainBoom, WIRE_X, 1.25, -0.7, 0.3);
   const heelBracket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.5), mats.craneCream);
   heelBracket.position.set(WIRE_X - 0.13, 1.03, -0.7);
   mainBoom.add(heelBracket);
-  // second boom-tip sheave on the wire line (the old one stays on the centre line)
   addSheave(mainBoom, WIRE_X, 0.15, -mainBoomLength, 0.55);
-  // jib-tip sheave
   addSheave(jib, WIRE_X, 0, -jibLength + 0.3, 0.3);
 
   const wireGeo = new THREE.CylinderGeometry(WIRE_R, WIRE_R, 1, 6);
@@ -582,16 +744,15 @@ export function createSubseaCrane({
     mesh.scale.set(1, len, 1);
   }
   const drumTopSlew = mainDrum.position.clone().add(new THREE.Vector3(WIRE_X, 0.75, 0));
-  // points in their own part's coordinates
-  const pHeel = new THREE.Vector3(WIRE_X, 1.25 + 0.3, -0.7);              // top of the heel sheave
+  const pHeel = new THREE.Vector3(WIRE_X, 1.25 + 0.3, -0.7);
   const pBoomTipTop = new THREE.Vector3(WIRE_X, 0.15 + 0.55, -mainBoomLength);
   const pBoomTipFront = new THREE.Vector3(WIRE_X, 0.15, -mainBoomLength - 0.55);
   const jibRootH = 1.18, jibTipH = 0.68;
   const pJibRoot = new THREE.Vector3(WIRE_X, jibRootH * 0.5 + 0.12, -0.9);
-  const pJibTip = new THREE.Vector3(WIRE_X, 0.3, -jibLength + 0.3);       // where the wire meets the tip sheave
-  const pFallTopA = new THREE.Vector3(WIRE_X - 0.08, 0, -jibLength + 0.3); // leaves the tip sheave
-  const pFallTopB = new THREE.Vector3(-0.1, 0, -jibLength + 0.3);         // dead end on the jib tip
-  const pBlockA = new THREE.Vector3(0.11, 0.36, 0);                       // top of the block sheave
+  const pJibTip = new THREE.Vector3(WIRE_X, 0.3, -jibLength + 0.3);
+  const pFallTopA = new THREE.Vector3(WIRE_X - 0.08, 0, -jibLength + 0.3);
+  const pFallTopB = new THREE.Vector3(-0.1, 0, -jibLength + 0.3);
+  const pBlockA = new THREE.Vector3(0.11, 0.36, 0);
   const pBlockB = new THREE.Vector3(-0.11, 0.36, 0);
   const ptmp = [];
   for (let i = 0; i < 8; i++) ptmp.push(new THREE.Vector3());
@@ -608,19 +769,17 @@ export function createSubseaCrane({
     toSlewFromBoom(pBoomTipFront, c);
     toSlewFromJib(pJibRoot, d);
     toSlewFromJib(pJibTip, e);
-    stretch(wireRun[0], drumTopSlew, a);   // drum up to the heel sheave
-    stretch(wireRun[1], a, b);             // along the main boom
-    stretch(wireRun[2], b, c);             // round the boom-tip sheave
-    stretch(wireRun[3], c, d);             // down to the jib
-    stretch(wireRun[4], d, e);             // along the jib
+    stretch(wireRun[0], drumTopSlew, a);
+    stretch(wireRun[1], a, b);
+    stretch(wireRun[2], b, c);
+    stretch(wireRun[3], c, d);
+    stretch(wireRun[4], d, e);
     toSlewFromJib(pFallTopA, f); toSlewFromBlock(pBlockA, g);
-    stretch(fallA, f, g);                  // fall 1
+    stretch(fallA, f, g);
     toSlewFromJib(pFallTopB, f); toSlewFromBlock(pBlockB, h);
-    stretch(fallB, f, h);                  // fall 2 (two-part reeving)
+    stretch(fallB, f, h);
   }
 
-  // Call every frame after changing slew / mainBoom / jib angles: keeps the ram joined, the hook
-  // hanging and the running wire on its sheaves
   const qTmp = new THREE.Quaternion();
   crane.userData.update = () => {
     aimLuffRam();
