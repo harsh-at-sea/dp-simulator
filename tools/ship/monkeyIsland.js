@@ -86,10 +86,11 @@ function addStrutGeom(parts, a, b, radiusTop, radiusBot = radiusTop) {
 function addKneeBrackets(parts, { xHalf, zFront, zBack, yTop, yDrop, countX = 3 }) {
   for (let i = 0; i < countX; i++) {
     const t = countX === 1 ? 0.5 : i / (countX - 1);
-    const x = -xHalf + t * xHalf * 2;
-    const pTop = new THREE.Vector3(x, yTop - 0.08, zFront + 0.15);
-    const pBot = new THREE.Vector3(x, yTop - yDrop, zBack - 0.1);
-    addStrutGeom(parts, pBot, pTop, 0.055, 0.075);
+    const xOuter = -xHalf + t * xHalf * 2;
+    const xRoot = xOuter * 0.25; // stays well inside column width so nothing sticks out
+    const pTop = new THREE.Vector3(xOuter, yTop - 0.1, zFront + 0.18);
+    const pBot = new THREE.Vector3(xRoot, yTop - yDrop, zBack - 0.25);
+    addStrutGeom(parts, pBot, pTop, 0.05, 0.07);
   }
 }
 
@@ -212,7 +213,7 @@ function buildMastStructure(mats) {
   const lowerPlat = new THREE.BoxGeometry(5.4, 0.12, 2.4);
   lowerPlat.translate(mastX, lowerY - 0.06, mastZ - 1.45);
   blackParts.push(prepForMerge(lowerPlat));
-  addKneeBrackets(blackParts, { xHalf: 2.3, zFront: mastZ - 2.55, zBack: mastZ - 0.55, yTop: lowerY, yDrop: 1.35, countX: 3 });
+  addKneeBrackets(blackParts, { xHalf: 2.35, zFront: mastZ - 2.55, zBack: mastZ - 0.55, yTop: lowerY, yDrop: 1.35, countX: 3 });
 
   const lowerRailF = createRailBox(5.35, 0.85, 6, mats.darkSteel);
   lowerRailF.position.set(mastX, lowerY, mastZ - 2.62);
@@ -233,7 +234,7 @@ function buildMastStructure(mats) {
   const midPlat = new THREE.BoxGeometry(4.2, 0.12, 2.0);
   midPlat.translate(mastX, midY - 0.06, mastZ - 1.25);
   blackParts.push(prepForMerge(midPlat));
-  addKneeBrackets(blackParts, { xHalf: 1.75, zFront: mastZ - 2.15, zBack: mastZ - 0.52, yTop: midY, yDrop: 1.15, countX: 3 });
+  addKneeBrackets(blackParts, { xHalf: 1.85, zFront: mastZ - 2.15, zBack: mastZ - 0.52, yTop: midY, yDrop: 1.15, countX: 3 });
 
   const midRailF = createRailBox(4.15, 0.85, 5, mats.darkSteel);
   midRailF.position.set(mastX, midY, mastZ - 2.22);
@@ -249,7 +250,7 @@ function buildMastStructure(mats) {
     whiteParts.push(prepForMerge(lampBox));
   }
 
-  // 5. LIGHT CROSS-BAR (y 25.8, x ±2.4 + braces)
+  // 5. LIGHT CROSS-BAR (y 25.8, x ±2.4 + braces clamped inside bar ends)
   const crossY = 25.8;
   const crossBar = new THREE.BoxGeometry(4.8, 0.14, 0.16);
   crossBar.translate(mastX, crossY, mastZ - 0.48);
@@ -257,10 +258,10 @@ function buildMastStructure(mats) {
   for (const side of [-1, 1]) {
     addStrutGeom(
       blackParts,
-      new THREE.Vector3(side * 0.55, crossY - 1.05, mastZ - 0.48),
-      new THREE.Vector3(side * 2.15, crossY, mastZ - 0.48),
-      0.04,
-      0.045
+      new THREE.Vector3(side * 0.42, crossY - 1.02, mastZ - 0.48),
+      new THREE.Vector3(side * 2.22, crossY - 0.06, mastZ - 0.48),
+      0.036,
+      0.044
     );
   }
 
@@ -269,7 +270,7 @@ function buildMastStructure(mats) {
   const topPlat = new THREE.BoxGeometry(2.8, 0.12, 2.8);
   topPlat.translate(mastX, topY - 0.06, mastZ);
   blackParts.push(prepForMerge(topPlat));
-  addKneeBrackets(blackParts, { xHalf: 1.05, zFront: mastZ - 1.3, zBack: mastZ - 0.42, yTop: topY, yDrop: 1.1, countX: 2 });
+  addKneeBrackets(blackParts, { xHalf: 1.15, zFront: mastZ - 1.3, zBack: mastZ - 0.42, yTop: topY, yDrop: 1.05, countX: 2 });
 
   for (const dz of [-1.38, 1.38]) {
     const r = createRailBox(2.76, 1.1, 4, mats.darkSteel);
@@ -283,7 +284,7 @@ function buildMastStructure(mats) {
     g.add(r);
   }
 
-  // Yard arm at y 28.4 reaching x ±3.6 + braces
+  // Yard arm at y 28.4 reaching x ±3.6 + braces inside bar ends
   const yardY = 28.4;
   const yardArm = new THREE.BoxGeometry(7.2, 0.14, 0.16);
   yardArm.translate(mastX, yardY, mastZ);
@@ -291,10 +292,10 @@ function buildMastStructure(mats) {
   for (const side of [-1, 1]) {
     addStrutGeom(
       blackParts,
-      new THREE.Vector3(side * 0.7, topY - 0.35, mastZ),
-      new THREE.Vector3(side * 3.1, yardY, mastZ),
-      0.04,
-      0.05
+      new THREE.Vector3(side * 0.42, topY - 0.08, mastZ),
+      new THREE.Vector3(side * 3.35, yardY - 0.06, mastZ),
+      0.036,
+      0.045
     );
   }
 
@@ -335,8 +336,215 @@ function buildMastStructure(mats) {
 }
 
 /**
- * Adds the monkey island assembly (Reply 1 structure) onto `superstructureGroup`,
- * keeping userData.update(dt) ready for Reply 2/3 antennas, cups, vanes, and Fanbeam head.
+ * Reply 2: Radars (radar2 blue 3.6 m S-band, radar1 white 2.4 m X-band), DGPS domes,
+ * vane+cup anemometers, COLREG/RAM lamps, whistle, top-platform domes & whips.
+ */
+function buildMastSensorsAndLights(mats) {
+  const g = new THREE.Group();
+  g.name = 'mastSensorsAndLights';
+
+  const mastZ = -21.0;
+
+  const redLampMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.75,
+    roughness: 0.25,
+  });
+  const whiteLampMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe2e8f0,
+    emissiveIntensity: 0.65,
+    roughness: 0.25,
+  });
+
+  // 1. radar2: BLUE 3.6 m S-band open array on lower platform (0, 21.35, -23.7)
+  const radar2Marker = new THREE.Object3D();
+  radar2Marker.name = 'radar2';
+  // Claude fix: the array turned at 0.35 m above the platform, INSIDE the 0.85 m handrails,
+  // so the rails cut through the sweep. Real scanners stand on a pedestal + gearbox so the
+  // array turns clear above the rail tops: array now 1.15 m above the platform (y 22.15).
+  const R2_Y = 22.15;
+  radar2Marker.position.set(0, R2_Y, -23.7);
+  g.add(radar2Marker);
+
+  const r2Ped = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.62, 16), mats.superstructureWhite);
+  r2Ped.position.set(0, 21.0 + 0.31, -23.7);
+  g.add(r2Ped);
+  const r2Gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.4, 0.78), mats.superstructureWhite);
+  r2Gearbox.position.set(0, 21.62 + 0.2, -23.7);
+  g.add(r2Gearbox);
+
+  const r2Antenna = new THREE.Group();
+  r2Antenna.name = 'antenna';
+  r2Antenna.userData.rpm = 22;
+  r2Antenna.position.set(0, R2_Y, -23.7);
+  const r2Array = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.24, 0.34), mats.radarBlue);
+  r2Array.castShadow = true;
+  r2Antenna.add(r2Array);
+  g.add(r2Antenna);
+
+  // 2. radar1: WHITE 2.4 m X-band open array on middle platform (0, 24.3, -23.2)
+  const radar1Marker = new THREE.Object3D();
+  radar1Marker.name = 'radar1';
+  // Claude fix: same as radar2 — array lifted clear above the 0.85 m rails (y 25.15).
+  const R1_Y = 25.15;
+  radar1Marker.position.set(0, R1_Y, -23.2);
+  g.add(radar1Marker);
+
+  const r1Ped = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.66, 14), mats.superstructureWhite);
+  r1Ped.position.set(0, 24.0 + 0.33, -23.2);
+  g.add(r1Ped);
+  const r1Gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.6), mats.superstructureWhite);
+  r1Gearbox.position.set(0, 24.66 + 0.17, -23.2);
+  g.add(r1Gearbox);
+
+  const r1Antenna = new THREE.Group();
+  r1Antenna.name = 'antenna';
+  r1Antenna.userData.rpm = 24;
+  r1Antenna.position.set(0, R1_Y, -23.2);
+  const r1Array = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.26), mats.superstructureWhite);
+  r1Array.castShadow = true;
+  r1Antenna.add(r1Array);
+  g.add(r1Antenna);
+
+  // Whistle / loudspeaker under middle platform front (0.5, 23.4, -21.7)
+  const whistle = new THREE.Object3D();
+  whistle.name = 'whistle';
+  whistle.position.set(0.5, 23.4, -21.7);
+  g.add(whistle);
+  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 12).rotateX(-Math.PI / 2), mats.safetyYellow);
+  horn.position.set(0.5, 23.4, -21.82);
+  g.add(horn);
+
+  // 3. dgps1 / dgps2 on yard-arm ends (-3.3 / +3.3, 28.85, -21.0)
+  for (const [name, x] of [
+    ['dgps1', -3.3],
+    ['dgps2', 3.3],
+  ]) {
+    const marker = new THREE.Object3D();
+    marker.name = name;
+    marker.position.set(x, 28.85, mastZ);
+    g.add(marker);
+
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 0.42, 8), mats.wireRope);
+    stalk.position.set(x, 28.62, mastZ);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      mats.superstructureWhite
+    );
+    dome.position.set(x, 28.76, mastZ);
+    g.add(stalk, dome);
+  }
+
+  // 4. anemo1 / anemo2 on L-arms from top platform with 'cups' and 'vane'
+  for (const [name, x] of [
+    ['anemo1', -1.7],
+    ['anemo2', 1.7],
+  ]) {
+    const marker = new THREE.Object3D();
+    marker.name = name;
+    marker.position.set(x, 29.9, mastZ);
+    g.add(marker);
+
+    const armV = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 1.35, 8), mats.wireRope);
+    armV.position.set(x, 28.68, mastZ);
+    const armH = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.55, 8).rotateZ(Math.PI / 2), mats.wireRope);
+    armH.position.set(x + Math.sign(x) * 0.25, 29.35, mastZ);
+    const mastPost = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.52, 8), mats.wireRope);
+    mastPost.position.set(x, 29.6, mastZ);
+    g.add(armV, armH, mastPost);
+
+    const cups = new THREE.Group();
+    cups.name = 'cups';
+    cups.position.set(x, 29.9, mastZ);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6).rotateZ(Math.PI / 2), mats.superstructureWhite);
+      arm.position.set(Math.cos(a) * 0.11, 0, Math.sin(a) * 0.11);
+      arm.rotation.y = -a;
+      const cup = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6, 0, Math.PI), mats.safetyYellow);
+      cup.position.set(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22);
+      cup.rotation.y = -a;
+      cups.add(arm, cup);
+    }
+    g.add(cups);
+
+    const vane = new THREE.Group();
+    vane.name = 'vane';
+    vane.position.set(x, 29.72, mastZ);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.42), mats.superstructureWhite);
+    fin.position.set(0, 0, 0.22);
+    vane.add(fin);
+    g.add(vane);
+  }
+
+  // 5. Lamp housings: platform corners, cross-bar ends, mastheadFwd, RAM aft column
+  for (const side of [-1, 1]) {
+    const lLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 10), side < 0 ? redLampMat : whiteLampMat);
+    lLamp.position.set(side * 2.65, 22.15, mastZ - 2.58);
+    const mLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 10), whiteLampMat);
+    mLamp.position.set(side * 2.05, 25.12, mastZ - 2.2);
+    const barEndLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.22, 10), redLampMat);
+    barEndLamp.position.set(side * 2.38, 25.98, mastZ - 0.48);
+    const barInLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 10), whiteLampMat);
+    barInLamp.position.set(side * 1.45, 25.96, mastZ - 0.48);
+    g.add(lLamp, mLamp, barEndLamp, barInLamp);
+  }
+
+  const mastheadFwd = new THREE.Object3D();
+  mastheadFwd.name = 'mastheadFwd';
+  mastheadFwd.position.set(0, 26.4, -21.55);
+  g.add(mastheadFwd);
+  const mhLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.24, 12), whiteLampMat);
+  mhLamp.position.copy(mastheadFwd.position);
+  g.add(mhLamp);
+
+  const ramSpecs = [
+    ['ramTop', 27.4, redLampMat],
+    ['ramMid', 25.4, whiteLampMat],
+    ['ramBottom', 23.4, redLampMat],
+  ];
+  for (const [name, y, mat] of ramSpecs) {
+    const marker = new THREE.Object3D();
+    marker.name = name;
+    marker.position.set(0, y, -20.45);
+    g.add(marker);
+
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.34), mats.darkSteel);
+    bracket.position.set(0, y - 0.16, -20.58);
+    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.26, 12), mat);
+    lantern.position.copy(marker.position);
+    g.add(bracket, lantern);
+  }
+
+  // 6. Top-platform domes, short whips & topmast lamps
+  for (const [x, z] of [
+    [-1.25, mastZ - 1.25],
+    [1.25, mastZ - 1.25],
+    [-1.25, mastZ + 1.25],
+  ]) {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8), mats.superstructureWhite);
+    dome.position.set(x, 29.26, z);
+    g.add(dome);
+  }
+  for (const side of [-1, 1]) {
+    const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.022, 2.4, 6), mats.superstructureWhite);
+    whip.position.set(side * 1.32, 30.3, mastZ + 1.25);
+    g.add(whip);
+  }
+  for (const side of [-1, 1]) {
+    const topLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), whiteLampMat);
+    topLamp.position.set(side * 0.65, 30.92, mastZ);
+    g.add(topLamp);
+  }
+
+  return g;
+}
+
+/**
+ * Adds the monkey island assembly (Reply 1 structure + Reply 2 mast sensors/lights)
+ * onto `superstructureGroup`, with userData.update(dt) driving antennas, cups, vanes, and head.
  */
 export function addMonkeyIsland(superstructureGroup) {
   const mats = createShipMaterials();
@@ -352,6 +560,7 @@ export function addMonkeyIsland(superstructureGroup) {
   };
 
   miGroup.add(buildMastStructure(mats));
+  miGroup.add(buildMastSensorsAndLights(mats));
 
   miGroup.traverse((obj) => {
     if (obj.name === 'antenna') animTargets.antennas.push(obj);

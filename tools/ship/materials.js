@@ -104,6 +104,11 @@ export function createShipMaterials() {
       roughness: 0.45,
       metalness: 0.1,
     }),
+    radarBlue: new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      roughness: 0.36,
+      metalness: 0.28,
+    }),
     rescueOrange: new THREE.MeshStandardMaterial({
       color: 0xe85310,
       roughness: 0.4,
