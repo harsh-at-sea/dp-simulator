@@ -36,6 +36,7 @@ import { createSubseaCrane } from './ship/subseaCrane.js';
 import { createRescueBoat } from './ship/rescueBoat.js';
 import { createRescueDavit } from './ship/rescueDavit.js';
 import { createBridgeScreens } from './ship/bridgeScreens.js';
+import { mergeStatic } from '../utils/mergeStatic.js';
 
 // Model point (x stbd, y up, z aft) -> ship axes (x fwd, y stbd, z down)
 const toShip = (v) => ({ x: -v.z, y: v.x, z: -v.y });
@@ -189,16 +190,27 @@ export function createVessel(scene) {
     o.receiveShadow = true;
   });
 
+  // Speed-up: join every part that never moves into one mesh per material
+  // (about 1,000 meshes -> about 100; it looks exactly the same). Moving parts,
+  // the screens, the lamps and the cargo (it can be hidden) are left as they are.
+  const KEEP = new Set(['antenna', 'cups', 'vane', 'head', 'sidelightPort', 'sidelightStbd', 'deckCargo']);
   const deckMesh = hull.getObjectByName('cargoDeck');
+  const deckMaterial = deckMesh ? deckMesh.material : null;
+  if (cargo) mergeStatic(cargo, { name: 'deckCargoMerged' });
+  const merged = mergeStatic(root, {
+    name: 'vesselStatic',
+    isDynamic: (o) => o === thr || o === dp.group || KEEP.has(o.name) || o.name.startsWith('scr'),
+  });
   const windowMaterials = new Set();
   root.traverse((o) => { if (o.isMesh && o.material && o.material.name === 'accWindowGlass') windowMaterials.add(o.material); });
 
   root.userData = {
-    hull: { displacementTonnes: hull.userData.displacementTonnes, deckMaterial: deckMesh ? deckMesh.material : null },
+    hull: { displacementTonnes: hull.userData.displacementTonnes, deckMaterial },
     thrusters,
     screens,
     markers,
     windowMaterials: [...windowMaterials],
+    mergeReport: merged,
     update(dt, { fanbeamTargetWorld, showBeam = false } = {}) {
       monkey?.userData.update?.(dt);                        // radars, anemometer cups and vanes
       thrusters.update(dt);

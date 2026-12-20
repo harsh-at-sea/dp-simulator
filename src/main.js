@@ -69,6 +69,7 @@ import { createDeckWater } from './scene/deckWater.js';
 import { createLightning } from './scene/lightning.js';
 import { createShipLights } from './scene/shipLights.js';
 import { createPlatformLights } from './scene/platformLights.js';
+import { mergeStatic } from './utils/mergeStatic.js';
 import { createGraphics } from './scene/graphics.js';
 import { createSettingsPopup } from './ui/settingsPopup.js';
 import { createStartScreen } from './ui/startScreen.js';
@@ -376,6 +377,9 @@ const rain = createRain(scene);
 const spray = createSplash(scene, sea);              // bow slam, hull side and stern splash, spindrift
 const shipLights = createShipLights(vesselMesh);
 const platformLights = createPlatformLights(platform);
+// Speed-up: the platform never moves, so its ~1,000 parts are joined into one mesh per material
+// (after the platform lights, which look at the separate parts to place the red obstruction lights)
+mergeStatic(platform, { name: 'platformStatic', isDynamic: (o) => o.isPoints || o.isLight });
 const deckWater = createDeckWater(vesselMesh);      // wet deck, rain splashes, green water
 const lightning = createLightning(scene, skyParts, renderer, sea);
 cams.attachShip(vesselMesh);                         // so on-board views can roll with the ship
@@ -467,7 +471,7 @@ const startScreen = createStartScreen({
 
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
-  sea,
+  sea, renderer,                                      // renderer.info shows draw calls and triangles
   ship, physics, setSun: skyParts.setSun, setView: cams.setView, scene, vessel: vesselMesh, getSimTime: () => simTime,
   thrusterModel, allocator,                            // e.g. sim.thrusterModel.byName.bowTunnel1.available = false
   env,                                                 // e.g. sim.env.applyPreset('Rough')
