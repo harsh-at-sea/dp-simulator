@@ -5,3 +5,4 @@ export { createHull } from './ship/hull.js';
 
 export { createSuperstructure } from './ship/superstructure.js';
 export { createRescueBoat } from './ship/rescueBoat.js';
+export { createRescueDavit } from './ship/rescueDavit.js';

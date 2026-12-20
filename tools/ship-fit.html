@@ -1,12 +1,12 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>Ship fit check</title>
 <script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
 <style>body{margin:0;overflow:hidden}#info{position:fixed;left:8px;top:8px;color:#fff;font:13px sans-serif;background:#0008;padding:6px 8px;border-radius:4px}</style></head>
-<body><div id="info">Ship fit check: hull + superstructure + subsea crane + rescue boat at their places. Drag to orbit.</div>
+<body><div id="info">Ship fit check: hull + superstructure + subsea crane + rescue boat + davit at their places (?deploy=1 swings the davit out). Drag to orbit.</div>
 <script type="module">
 // Test page only (Claude): shows the Gemini ship parts together at their real positions.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createHull, createSuperstructure, createSubseaCrane, createRescueBoat } from './shipPartsModel.js';
+import { createHull, createSuperstructure, createSubseaCrane, createRescueBoat, createRescueDavit } from './shipPartsModel.js';
 const r = new THREE.WebGLRenderer({ antialias: true });
 r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio); document.body.appendChild(r.domElement);
 const s = new THREE.Scene(); s.background = new THREE.Color(0x9bb8cc);
@@ -20,6 +20,10 @@ const sub = createSubseaCrane(); sub.position.set(-5.6, 2.0, 24); s.add(sub); su
 sup.updateMatrixWorld(true);
 const frcPos = new THREE.Vector3(); sup.getObjectByName('frcRecess').getWorldPosition(frcPos);
 const boat = createRescueBoat(); boat.position.copy(frcPos); s.add(boat);
+// FRC davit at 'frcDavitSpot'. Add ?deploy=1 to the address to see it swung out.
+const davitPos = new THREE.Vector3(); sup.getObjectByName('frcDavitSpot').getWorldPosition(davitPos);
+const davit = createRescueDavit({ deploy: Number(new URLSearchParams(location.search).get('deploy') || 0) });
+davit.position.copy(davitPos); s.add(davit);
 const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 2000);
 cam.position.set(-45, 25, 55);
 const ctl = new OrbitControls(cam, r.domElement); ctl.target.set(0, 5, 5); ctl.update();
