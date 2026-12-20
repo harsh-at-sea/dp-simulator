@@ -401,8 +401,8 @@ function buildWatertightDoor(mats, accGlassMat, { x, yBottom, z, height, face = 
   leaf.position.set(0, coamingH + leafH * 0.5, 0.05);
   g.add(leaf);
 
-  const port = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.1), accGlassMat);
-  port.position.set(0, coamingH + leafH * 0.68, 0.06);
+  const port = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.12), accGlassMat); // Claude: 2 cm proud of the leaf
+  port.position.set(0, coamingH + leafH * 0.68, 0.05);
   g.add(port);
 
   // 3 hinges on left edge + 6 dog handles around perimeter
@@ -421,7 +421,10 @@ function buildWatertightDoor(mats, accGlassMat, { x, yBottom, z, height, face = 
   }
 
   g.position.set(x, yBottom, z);
-  if (face === 'aft') g.rotation.y = Math.PI;
+  // Claude fix (finish pass): the door is modelled facing +Z (= aft). Turning the 'aft' doors by
+  // 180 deg pushed the window, dogs and hinges into the wall and left the window glass in the
+  // same plane as the door leaf, which flickered (z-fighting). Only forward-facing doors turn.
+  if (face === 'fwd') g.rotation.y = Math.PI;
   return g;
 }
 
@@ -1044,6 +1047,56 @@ function buildRescueBoatRecessDetails(superstructureGroup, mats) {
  * Adds Reply 2, Reply 3 (with preserved stair/balcony layout), Reply 4 open-deck details,
  * and Reply 5 rescue-boat recess details.
  */
+// -----------------------------------------------------------------------------
+// Claude (finish pass, 20 Dec): close the FRONT of the white C deck under the bridge. The C-deck
+// side walls stopped at z -29.4 with nothing between them, so from ahead you could look straight
+// through to the aft bulkhead. Front bulkhead with 4 framed windows and a watertight door onto the
+// forecastle roof. Also a rounded STEM BAR where the two red forecastle walls meet at the stem
+// (they left a 0.5 m slit down the centreline), capped by a white knuckle on the coaming.
+// -----------------------------------------------------------------------------
+function buildFrontClosures(mats, accGlassMat) {
+  const g = new THREE.Group();
+  g.name = 'accFrontClosures';
+  const zF = -29.4;
+  const hw = Math.max(0.35, getDeckHalfBeam(zF) - 0.8);
+  const yB = 10.48, yT = 13.2;
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 0.1, yT - yB, 0.2), mats.superstructureWhite);
+  wall.position.set(0, (yB + yT) / 2, zF + 0.1);
+  wall.castShadow = true;
+  g.add(wall);
+  // windows (same style as the C-deck side windows)
+  for (const x of [-4.4, -2.0, 2.0, 4.4]) {
+    if (Math.abs(x) + 0.6 > hw) continue;
+    const fr = makeFrameGeometry(1.15, 0.76, 0.05, 0.08, 0.05);
+    fr.translate(x, 11.8, zF - 0.08);
+    g.add(new THREE.Mesh(fr, mats.superstructureWhite));
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.66, 0.02), accGlassMat);
+    gl.position.set(x, 11.8, zF - 0.02);
+    g.add(gl);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.14), mats.darkSteel);
+    brow.position.set(x, 11.8 + 0.45, zF - 0.07);
+    g.add(brow);
+  }
+  // watertight door onto the forecastle roof (faces forward)
+  g.add(buildWatertightDoor(mats, accGlassMat, { x: 0, yBottom: yB, z: zF - 0.01, height: 2.0, face: 'fwd' }));
+  // seam lines
+  for (const y of [yB + 0.02, yT - 0.05]) {
+    const sm = new THREE.Mesh(new THREE.BoxGeometry(hw * 2 + 0.1, 0.04, 0.03), mats.darkSteel);
+    sm.position.set(0, y, zF - 0.01);
+    g.add(sm);
+  }
+
+  // stem bar: rounded red post closing the slit between the forecastle walls
+  const zS = HULL_DIMS.stemDeckZ + 0.2;            // about -39.6
+  const stemBar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 11.25 - 6.0, 20), mats.hullRed);
+  stemBar.position.set(0, (11.25 + 6.0) / 2, zS);
+  g.add(stemBar);
+  const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 12), mats.superstructureWhite);
+  knuckle.position.set(0, 11.3, zS + 0.02);
+  g.add(knuckle);
+  return g;
+}
+
 export function addAccommodationDetails(superstructureGroup) {
   const mats = createShipMaterials();
   const accGlassMat = getOrCreateAccWindowGlassMat(superstructureGroup);
@@ -1052,6 +1105,7 @@ export function addAccommodationDetails(superstructureGroup) {
   details.name = 'accommodationDetails';
 
   details.add(buildRecessedWindowsAndPortholes(mats, accGlassMat));
+  details.add(buildFrontClosures(mats, accGlassMat)); // Claude (finish pass)
   details.add(buildSeamsStiffenersCornersAndGutters(mats));
   details.add(buildCableTraysAndPipes(mats));
 

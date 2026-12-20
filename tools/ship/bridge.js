@@ -93,8 +93,9 @@ export function createBridge() {
   aftLower.position.set(0, deckY + lowerBandH * 0.5, zAft);
   bridge.add(aftLower);
 
+  // Claude fix: full width (was 0.88 x width, leaving the front corners open)
   const fwdLower = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 0.88, lowerBandH, 0.24),
+    new THREE.BoxGeometry(width, lowerBandH, 0.24),
     mats.superstructureWhite
   );
   fwdLower.position.set(0, deckY + lowerBandH * 0.5, zFwd);
@@ -104,21 +105,78 @@ export function createBridge() {
   const winH = 1.72;
   const winY = deckY + lowerBandH + winH * 0.5;
 
-  const fwdGlass = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.86, winH), windowGlass);
+  // Claude fix (finish pass): front and aft glass now run to the corner posts (were 0.86 x width,
+  // leaving ~1 m open at every corner of the wheelhouse)
+  const fwdGlass = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.24, winH), windowGlass);
   fwdGlass.position.set(0, winY, zFwd - 0.18);
   fwdGlass.rotation.x = 0.16;
   bridge.add(fwdGlass);
 
-  const aftGlass = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.86, winH), windowGlass);
+  const aftGlass = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.24, winH), windowGlass);
   aftGlass.position.set(0, winY, zAft + 0.05);
   bridge.add(aftGlass);
 
+  // Claude rewrite (finish pass): side windows as separate framed panes like the front, running
+  // the FULL length from the raked front corner to the aft corner, with a gap for the wing door,
+  // plus corner posts at all four corners so the wheelhouse is closed.
+  const RAKE = 0.16;                                         // same rake as the front glass
+  const zFrontBot = zFwd - 0.18 - Math.sin(RAKE) * winH * 0.5;
+  const zFrontTop = zFwd - 0.18 + Math.sin(RAKE) * winH * 0.5;
+  const yBot = winY - winH * 0.5, yTop = winY + winH * 0.5;
+  const zAftEdge = zAft - 0.1;
+  const doorZ0 = zFwd + 2.1 + 0.85 - 0.55, doorZ1 = zFwd + 2.1 + 0.85 + 0.55;   // wing door (bridgeDetails)
+  // pane edges along the side (z), from front to aft: first pane has the raked front edge
+  const cuts = [doorZ0, doorZ1];
+  for (let z = doorZ1 + 2.0; z < zAftEdge - 1.0; z += 2.0) cuts.push(z);
+  const mullionMat = mats.superstructureWhite;
   for (const side of [-1, 1]) {
-    const sideGlass = new THREE.Mesh(new THREE.PlaneGeometry(len * 0.9, winH), windowGlass);
-    sideGlass.position.set(side * (width * 0.5 + 0.04), winY, zMid);
-    sideGlass.rotation.y = side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-    bridge.add(sideGlass);
+    const x = side * (width * 0.5 + 0.04);
+    // pane 1: raked front edge -> door
+    const sh = new THREE.Shape();
+    sh.moveTo(zFrontBot, yBot); sh.lineTo(doorZ0, yBot); sh.lineTo(doorZ0, yTop); sh.lineTo(zFrontTop, yTop); sh.closePath();
+    const g1 = new THREE.ShapeGeometry(sh);
+    // shape is in (z, y); turn it so shape-x runs along world z
+    g1.rotateY(-Math.PI / 2);
+    g1.translate(x, 0, 0);
+    // after rotateY(-90deg) shape x -> world +z? (x,y,0) -> (0,y,x): yes
+    const p1 = new THREE.Mesh(g1, windowGlass);
+    bridge.add(p1);
+    // panes aft of the door
+    const zs = [doorZ1, ...cuts.slice(2), zAftEdge];
+    for (let i = 0; i < zs.length - 1; i++) {
+      const a = zs[i], b = zs[i + 1];
+      const pg = new THREE.PlaneGeometry(b - a, winH);
+      pg.rotateY(side > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const pane = new THREE.Mesh(pg, windowGlass);
+      pane.position.set(x, winY, (a + b) / 2);
+      bridge.add(pane);
+    }
+    // wall panel above/below the door is the door itself (bridgeDetails); fill the glass band
+    // beside the door with a white panel so there is no hole between door and panes
+    const doorFill = new THREE.Mesh(new THREE.BoxGeometry(0.2, winH, doorZ1 - doorZ0), mullionMat);
+    doorFill.position.set(side * (width * 0.5 - 0.06), winY, (doorZ0 + doorZ1) / 2);
+    bridge.add(doorFill);
+    // mullions at every pane edge
+    for (const z of [...cuts, ...(zs.slice(1, -1))]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, winH, 0.08), mullionMat);
+      m.position.set(x, winY, z);
+      bridge.add(m);
+    }
+    // corner posts: front (raked like the glass) and aft (vertical)
+    const fp = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.06, 0.22), mullionMat);
+    fp.position.set(side * (width * 0.5 - 0.06), winY, zFwd - 0.18);
+    fp.rotation.x = RAKE;
+    bridge.add(fp);
+    const ap = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.06, 0.22), mullionMat);
+    ap.position.set(side * (width * 0.5 - 0.06), winY, zAft + 0.02);
+    bridge.add(ap);
   }
+
+  // Claude (finish pass): white soffit under the whole bridge deck and the wings, so the
+  // underside seen from the front/below is painted, not a dark slab edge.
+  const soffit = new THREE.Mesh(new THREE.BoxGeometry(width, 0.04, len), mats.superstructureWhite);
+  soffit.position.set(0, deckY - 0.2, zMid);
+  bridge.add(soffit);
 
   // White header band between window tops and roof on all sides (no floating roof)
   const headerH = roofY - (deckY + lowerBandH + winH);
@@ -171,6 +229,20 @@ export function createBridge() {
     );
     wingDeck.position.set(side * (width * 0.5 + 1.4), deckY, wingZ);
     bridge.add(wingDeck);
+    // Claude (finish pass): white soffit under the wing + two triangular knee brackets from the
+    // white C-deck wall below up to the wing's outer edge, so the wing does not float
+    const wingW = wingX - width * 0.5 + 0.6;
+    const wSoffit = new THREE.Mesh(new THREE.BoxGeometry(wingW, 0.04, wingLen), mats.superstructureWhite);
+    wSoffit.position.set(side * (width * 0.5 + 1.4), deckY - 0.1, wingZ);
+    bridge.add(wSoffit);
+    for (const kz of [wingZ - 1.4, wingZ + 1.4]) {
+      const xIn = side * 6.6, xOut = side * (wingX - 0.15);   // C-deck wall is at about x ±6.8 here
+      const tri = new THREE.Shape();
+      tri.moveTo(0, 0); tri.lineTo(xOut - xIn, 0); tri.lineTo(0, -1.6); tri.closePath();
+      const kg = new THREE.ExtrudeGeometry(tri, { depth: 0.12, bevelEnabled: false });
+      kg.translate(xIn, deckY - 0.12, kz - 0.06);
+      bridge.add(new THREE.Mesh(kg, mats.superstructureWhite));
+    }
 
     const wingBulwark = new THREE.Mesh(
       new THREE.BoxGeometry(0.14, 1.05, wingLen),

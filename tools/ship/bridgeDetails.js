@@ -88,7 +88,7 @@ function buildFramesVisorAndWipers(mats) {
   const steelParts = [];
 
   // Forward & aft window perimeter frames (split left/right of x = 0 so centreline stays clear)
-  const halfSpan = width * 0.43;
+  const halfSpan = width * 0.49; // Claude: frames reach the new corner posts (was 0.43)
   const segW = halfSpan - 0.35; // leaves ~0.7 m clear corridor around x = 0
   for (const side of [-1, 1]) {
     const cx = side * (0.35 + segW * 0.5);
@@ -105,7 +105,7 @@ function buildFramesVisorAndWipers(mats) {
 
   // Side window frames
   for (const side of [-1, 1]) {
-    const sideFrame = makeFrameGeometry(len * 0.9, winH + 0.08, 0.045, 0.1, 0.05);
+    const sideFrame = makeFrameGeometry(len - 0.4, winH + 0.08, 0.045, 0.1, 0.05); // Claude: full length (was 0.9 x len)
     sideFrame.rotateY(side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
     sideFrame.translate(side * (width * 0.5 + 0.04), winY, zMid);
     frameParts.push(prepForMerge(sideFrame));

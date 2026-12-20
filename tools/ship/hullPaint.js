@@ -29,6 +29,79 @@ function toTexture(canvas, { repeatX = 1, repeatY = 1, wrap = THREE.ClampToEdgeW
 /**
  * Subtle plate seams + light speckle texture for shell bands (leaves room for weathering).
  */
+// -----------------------------------------------------------------------------
+// Claude (finish pass, 20 Dec): steel PLATING texture for the hull shell. One tile = 12 m along
+// the ship x 6 m high (repeated with the shell UVs u = z/288, v = y/32): 2 plates of 6 m in each
+// strake, strakes 2 m high, weld seams (dark line + light edge), a little tone change from plate
+// to plate, short rust runs below some seams and a few paint chips. Returns { map, bump }.
+// -----------------------------------------------------------------------------
+function createHullPlatingTexture(baseHex, seed = 7, rustiness = 1) {
+  const W = 1024, H = 512;                    // 12 m x 6 m  ->  85 px per metre
+  const [canvas, ctx] = makeCanvas(W, H);
+  const [bcanvas, bctx] = makeCanvas(W, H);   // bump: weld beads raised
+  const rand = seededRand(seed);
+  const base = new THREE.Color(baseHex);
+  bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, W, H);
+  // plates: 2 x 3 per tile, each a slightly different tone
+  const pw = W / 2, ph = H / 3;
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) {
+    const c = base.clone().offsetHSL(0, (rand() - 0.5) * 0.04, (rand() - 0.5) * 0.035);
+    ctx.fillStyle = '#' + c.getHexString();
+    ctx.fillRect(i * pw, j * ph, pw, ph);
+    // soft gradient inside the plate (plates are never perfectly flat)
+    const gr = ctx.createLinearGradient(i * pw, j * ph, i * pw, (j + 1) * ph);
+    gr.addColorStop(0, 'rgba(255,255,255,0.035)');
+    gr.addColorStop(1, 'rgba(0,0,0,0.05)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(i * pw, j * ph, pw, ph);
+  }
+  // fine speckle / paint texture
+  for (let k = 0; k < 9000; k++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)';
+    ctx.fillRect(rand() * W, rand() * H, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  // weld seams: horizontal (strake butts) and vertical (plate butts, staggered per strake)
+  const seam = (x0, y0, x1, y1) => {
+    ctx.strokeStyle = 'rgba(0,0,0,0.38)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0 + 1.5, y0 - 1.5); ctx.lineTo(x1 + 1.5, y1 - 1.5); ctx.stroke();
+    bctx.strokeStyle = '#d0d0d0'; bctx.lineWidth = 4;
+    bctx.beginPath(); bctx.moveTo(x0, y0); bctx.lineTo(x1, y1); bctx.stroke();
+  };
+  for (let j = 0; j <= 3; j++) seam(0, j * ph, W, j * ph);
+  for (let j = 0; j < 3; j++) for (let i = 0; i <= 2; i++) {
+    const x = (i * pw + (j % 2) * pw * 0.5) % W;
+    seam(x, j * ph, x, (j + 1) * ph);
+  }
+  // rust runs below a few seams and chips
+  ctx.globalAlpha = 0.55 * rustiness;
+  for (let k = 0; k < 10; k++) {
+    const x = rand() * W, y = Math.floor(rand() * 3) * ph + 2;
+    const len = 25 + rand() * 90, w = 2 + rand() * 4;
+    const gr = ctx.createLinearGradient(x, y, x, y + len);
+    gr.addColorStop(0, 'rgba(110,55,25,0.85)');
+    gr.addColorStop(1, 'rgba(110,55,25,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(x, y, w, len);
+  }
+  for (let k = 0; k < 40; k++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(70,40,30,0.7)' : 'rgba(200,190,180,0.35)';
+    const x = rand() * W, y = rand() * H, r = 1 + rand() * 3.5;
+    ctx.beginPath(); ctx.ellipse(x, y, r * 1.6, r, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bump = new THREE.CanvasTexture(bcanvas);
+  for (const t of [map, bump]) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(288 / 12, 32 / 6);           // shell UVs: u = z/288, v = y/32
+    t.anisotropy = 8;
+  }
+  return { map, bump };
+}
+
 function createShellSpeckleTexture(baseHex, seamHex, seed = 42) {
   const [canvas, ctx] = makeCanvas(512, 512);
   const rand = seededRand(seed);
@@ -357,22 +430,25 @@ export function applyHullPaint(hull, mats) {
   const belowMesh = hull.getObjectByName('hullShellBelow');
 
   if (aboveMesh) {
+    const t = createHullPlatingTexture('#b8281d', 11, 1);   // Claude: plated steel texture
     aboveMesh.material = new THREE.MeshStandardMaterial({
-      map: createShellSpeckleTexture('#c22b1f', '#781710', 11),
+      map: t.map, bumpMap: t.bump, bumpScale: 0.6,
       roughness: 0.5,
       metalness: 0.16,
     });
   }
   if (bootMesh) {
+    const tb = createHullPlatingTexture('#231414', 22, 0.4);
     bootMesh.material = new THREE.MeshStandardMaterial({
-      map: createShellSpeckleTexture('#241313', '#120909', 22),
+      map: tb.map, bumpMap: tb.bump, bumpScale: 0.6,
       roughness: 0.62,
       metalness: 0.25,
     });
   }
   if (belowMesh) {
+    const tl = createHullPlatingTexture('#4a1915', 33, 0.6);
     belowMesh.material = new THREE.MeshStandardMaterial({
-      map: createShellSpeckleTexture('#4d1a16', '#2b0d0b', 33),
+      map: tl.map, bumpMap: tl.bump, bumpScale: 0.6,
       roughness: 0.72,
       metalness: 0.15,
     });
