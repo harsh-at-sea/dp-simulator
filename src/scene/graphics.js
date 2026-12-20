@@ -14,7 +14,7 @@ import { CONFIG } from '../config.js';
 
 const STORE = 'dpsim.graphics.v1';
 
-export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning }) {
+export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning, sea }) {
   const G = CONFIG.graphics;
   const state = { quality: G.quality, time: G.timeOfDay, effects: { ...G.effects } };
   try {                                                 // remembered settings, if any
@@ -44,6 +44,7 @@ export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, sp
     shipLights.setSpotlights(q.deckSpotlights);
     platformLights.setLamps(q.deckSpotlights);
     atmosphere.setClouds(q.clouds);
+    sea?.setQuality?.(name);                           // ocean mesh detail, chop and reflection
     window.dispatchEvent(new Event('resize'));          // renderer size follows the new pixel ratio
     save();
   }

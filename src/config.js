@@ -551,6 +551,68 @@ export const CONFIG = {
     normalMapWaves: 70,       // number of little waves mixed into that texture
   },
 
+  // ---------- Realistic Ocean (src/scene/ocean/) ----------
+  ocean: {
+    maxPhysicsWaves: 8,         // max physics trains passed from environment.js (uses 5)
+    maxChopWaves: 8,            // max visual-only short wind-chop trains
+    gerstnerSteepnessCap: 0.8,  // safety cap: sum(Q * k * a) <= 0.8 so crests never loop over
+    gerstnerQ: 0.55,            // base steepness share per physics train (0 = pure sine, 0.8 = sharp) // GUESS
+    chopMaxAmp: 0.4,            // m, hard cap on total chop height (also capped at 0.1 * Hs)
+    chopMinWindMs: 1.5,         // m/s, no wind chop below this speed // GUESS
+    chopFullWindMs: 18.0,       // m/s, chop reaches full strength here // GUESS
+    chopSpreadDeg: 38,          // deg, directional spread of chop waves around the wind // GUESS
+    normalMapSize: 256,         // px, procedural ripple normal map resolution
+    normalMapWaves: 70,         // sine ripples mixed into the base normal map
+    detailScaleA: 0.045,        // 1/m, coarse drifting ripple layer // GUESS
+    detailScaleB: 0.13,         // 1/m, medium drifting ripple layer // GUESS
+    detailScaleC: 0.34,         // 1/m, fine sun-sparkle ripple layer // GUESS
+    detailFadeDist: 1800,       // m, distance where fine normal maps fade out to hide tiling // GUESS
+    subsurfaceStrength: 0.42,   // strength of turquoise light shining through thin crests // GUESS
+    sunSpecPower: 220,          // sharpness of the sun glitter highlight // GUESS
+    sunSpecIntensity: 2.4,      // brightness of sun glitter sparkles // GUESS
+    fresnelBias: 0.02,          // Schlick Fresnel F0 for seawater (IOR 1.333)
+    fresnelPower: 5.0,          // Schlick Fresnel exponent
+    reflectionMix: 0.72,        // max planar reflection blend on High quality // GUESS
+    reflectionDistort: 0.045,   // UV distortion of planar reflection by wave normals // GUESS
+    outerRadius: 6000,          // m, flat outer horizon skirt extending into fog
+    quality: {
+      Low: {
+        rings: [                    // Claude: each step must divide the next one (no cracks)
+          { radius: 64,   step: 2.0 },
+          { radius: 256,  step: 8.0 },
+          { radius: 1500, step: 32.0 },
+        ],
+        chopCount: 4,
+        reflection: false,
+        reflectionSize: 256,
+        detailLayers: 2,
+      },
+      Medium: {
+        rings: [
+          { radius: 64,   step: 1.0 },
+          { radius: 256,  step: 4.0 },
+          { radius: 1500, step: 16.0 },
+        ],
+        chopCount: 6,
+        reflection: false,
+        reflectionSize: 256,
+        detailLayers: 3,
+      },
+      High: {
+        rings: [
+          { radius: 64,   step: 0.5 },
+          { radius: 128,  step: 1.0 },
+          { radius: 384,  step: 4.0 },
+          { radius: 1500, step: 16.0 },
+        ],
+        chopCount: 8,
+        reflection: true,
+        reflectionSize: 512,
+        detailLayers: 3,
+      },
+    },
+  },
+
   // ---------- Fog ----------
   fog: {
     colour: 0xaebfcc,         // hazy grey-blue at the horizon

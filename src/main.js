@@ -34,7 +34,7 @@
 import { CONFIG } from './config.js';
 import { createRenderer, createScene, handleResize } from './scene/renderer.js';
 import { createSky } from './scene/sky.js';
-import { createSea } from './scene/sea.js';
+import { createSea } from './scene/ocean/ocean.js';   // realistic ocean (Gemini, Dec 2026); old sea.js kept on disk
 import { createUnderwater } from './scene/underwater.js';
 import { createPlatform } from './scene/platform.js';
 import { createBuoy } from './scene/buoy.js';
@@ -263,6 +263,9 @@ function frame(now) {
   underwater.update(cams.camera);
   updateGraphics(frameTime);
   sea.update(frameTime, env.waveTrains(), vesselMesh.position.x, vesselMesh.position.z, simTime, env.settings.waveHs);
+  sea.setWind(env.settings.windFromDeg, env.settings.windKn * 0.5144);       // true wind drives the chop and ripples
+  sea.setCurrent(env.settings.currentToDeg, env.settings.currentKn * 0.5144);
+  sea.renderReflection(renderer, cams.camera);                               // High quality only
   renderer.render(scene, cams.camera);
 
   labels.update(cams.camera);
@@ -357,7 +360,7 @@ const platformLights = createPlatformLights(platform);
 const deckWater = createDeckWater(vesselMesh);      // wet deck, rain splashes, green water
 const lightning = createLightning(scene, skyParts, renderer, sea);
 cams.attachShip(vesselMesh);                         // so on-board views can roll with the ship
-const graphics = createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning });
+const graphics = createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning, sea });
 const settings = createSettingsPopup(graphics, () => fps);
 let timeScale = 1, framesDrawn = 0;
 
@@ -434,6 +437,7 @@ const startScreen = createStartScreen({
 
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
+  sea,
   ship, physics, setSun: skyParts.setSun, setView: cams.setView, scene, vessel: vesselMesh, getSimTime: () => simTime,
   thrusterModel, allocator,                            // e.g. sim.thrusterModel.byName.bowTunnel1.available = false
   env,                                                 // e.g. sim.env.applyPreset('Rough')
