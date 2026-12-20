@@ -158,9 +158,11 @@ function createHandrailSegment(length, h, mats, postsCount = 4) {
  * Default pose is sea-parked with the jib folded under the main boom onto 'boomRest'.
  */
 export function createSubseaCrane({
-  pedestalHeight = 4.0, // GUESS
-  mainBoomLength = 17.0, // GUESS
-  jibLength = 12.0, // GUESS
+  // Claude (20 Dec, Harsh): booms and pedestal about 15 % shorter, the crane looked too big
+  // on the 80 m ship. House, cab and ladders keep their size (they are sized for people).
+  pedestalHeight = 3.5, // GUESS (was 4.0)
+  mainBoomLength = 14.5, // GUESS (was 17.0)
+  jibLength = 10.0, // GUESS (was 12.0)
   slewAngle = 0,
   mainBoomPitch = 0.06, // Slight upward tilt to clear boom rest
   jibFoldAngle = -2.7, // Folded back underneath main boom (Claude: -2.55 put the jib tip below the deck)
@@ -489,10 +491,7 @@ export function createSubseaCrane({
   const hookMesh = new THREE.Mesh(new THREE.TubeGeometry(hookCurve, 18, 0.11, 10, false), mats.darkSteel);
   hookBlock.add(hookMesh);
 
-  // Hoist wire drop from jib tip to hook block
-  const hoistWire = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, hookDrop + 0.5, 8), mats.wireRope);
-  hoistWire.position.set(0, (hookDrop + 0.5) * 0.5, 0);
-  hookBlock.add(hoistWire);
+  // (Claude: the single short wire stub that was here is replaced by the full running wire below)
 
   // Exact marker point at bottom of hook
   const hookPoint = new THREE.Object3D();
@@ -533,12 +532,101 @@ export function createSubseaCrane({
   saddle.position.set(0, restH + 0.08, 0);
   boomRest.add(saddle);
 
-  // Call every frame after changing slew / mainBoom / jib angles: keeps the ram joined and the hook hanging
+  // ---------------------------------------------------------------------------
+  // 7. RUNNING WIRE (Claude, 20 Dec 2026)
+  // ---------------------------------------------------------------------------
+  // Real reeving of a knuckle-boom crane: main winch drum -> heel sheave on top of the main
+  // boom root -> along the top of the main boom -> over the boom-tip sheave -> along the jib
+  // face -> jib-tip sheave -> two falls down to the hook block sheave.
+  // The wire runs 0.3 m to starboard of the centre line so it clears the walkway rail and the
+  // knuckle ram. Each straight piece is a unit cylinder that update() stretches between points.
+  const WIRE_X = 0.3;
+  const WIRE_R = 0.03;                                   // 60 mm wire rope (GUESS)
+  const sheaveGeo = new THREE.CylinderGeometry(1, 1, 0.16, 18);
+  sheaveGeo.rotateZ(Math.PI / 2);                        // sheave axle across the boom (along X)
+  function addSheave(parent, x, y, z, r) {
+    const m = new THREE.Mesh(sheaveGeo, mats.darkSteel);
+    m.scale.set(1, r, r);                                // after rotateZ the radius lies in Y and Z
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  }
+  // heel sheave on a bracket above the main boom root
+  addSheave(mainBoom, WIRE_X, 1.25, -0.7, 0.3);
+  const heelBracket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.5), mats.craneCream);
+  heelBracket.position.set(WIRE_X - 0.13, 1.03, -0.7);
+  mainBoom.add(heelBracket);
+  // second boom-tip sheave on the wire line (the old one stays on the centre line)
+  addSheave(mainBoom, WIRE_X, 0.15, -mainBoomLength, 0.55);
+  // jib-tip sheave
+  addSheave(jib, WIRE_X, 0, -jibLength + 0.3, 0.3);
+
+  const wireGeo = new THREE.CylinderGeometry(WIRE_R, WIRE_R, 1, 6);
+  const wireMeshes = [];
+  function wirePiece() {
+    const m = new THREE.Mesh(wireGeo, mats.wireRope);
+    slew.add(m);
+    wireMeshes.push(m);
+    return m;
+  }
+  const wireRun = [wirePiece(), wirePiece(), wirePiece(), wirePiece(), wirePiece()];
+  const fallA = wirePiece();
+  const fallB = wirePiece();
+  const segDir = new THREE.Vector3(), segMid = new THREE.Vector3();
+  function stretch(mesh, a, b) {
+    segDir.subVectors(b, a);
+    const len = Math.max(0.01, segDir.length());
+    segMid.addVectors(a, b).multiplyScalar(0.5);
+    mesh.position.copy(segMid);
+    mesh.quaternion.setFromUnitVectors(upY, segDir.divideScalar(len));
+    mesh.scale.set(1, len, 1);
+  }
+  const drumTopSlew = mainDrum.position.clone().add(new THREE.Vector3(WIRE_X, 0.75, 0));
+  // points in their own part's coordinates
+  const pHeel = new THREE.Vector3(WIRE_X, 1.25 + 0.3, -0.7);              // top of the heel sheave
+  const pBoomTipTop = new THREE.Vector3(WIRE_X, 0.15 + 0.55, -mainBoomLength);
+  const pBoomTipFront = new THREE.Vector3(WIRE_X, 0.15, -mainBoomLength - 0.55);
+  const jibRootH = 1.18, jibTipH = 0.68;
+  const pJibRoot = new THREE.Vector3(WIRE_X, jibRootH * 0.5 + 0.12, -0.9);
+  const pJibTip = new THREE.Vector3(WIRE_X, 0.3, -jibLength + 0.3);       // where the wire meets the tip sheave
+  const pFallTopA = new THREE.Vector3(WIRE_X - 0.08, 0, -jibLength + 0.3); // leaves the tip sheave
+  const pFallTopB = new THREE.Vector3(-0.1, 0, -jibLength + 0.3);         // dead end on the jib tip
+  const pBlockA = new THREE.Vector3(0.11, 0.36, 0);                       // top of the block sheave
+  const pBlockB = new THREE.Vector3(-0.11, 0.36, 0);
+  const ptmp = [];
+  for (let i = 0; i < 8; i++) ptmp.push(new THREE.Vector3());
+  const toSlewFromBoom = (v, out) => out.copy(v).applyMatrix4(mainBoom.matrix);
+  const toSlewFromJib = (v, out) => out.copy(v).applyMatrix4(jib.matrix).applyMatrix4(mainBoom.matrix);
+  const toSlewFromBlock = (v, out) => out.copy(v)
+    .applyMatrix4(hookBlock.matrix).applyMatrix4(hookHang.matrix)
+    .applyMatrix4(jib.matrix).applyMatrix4(mainBoom.matrix);
+  function updateWire() {
+    mainBoom.updateMatrix(); jib.updateMatrix(); hookHang.updateMatrix(); hookBlock.updateMatrix();
+    const [a, b, c, d, e, f, g, h] = ptmp;
+    toSlewFromBoom(pHeel, a);
+    toSlewFromBoom(pBoomTipTop, b);
+    toSlewFromBoom(pBoomTipFront, c);
+    toSlewFromJib(pJibRoot, d);
+    toSlewFromJib(pJibTip, e);
+    stretch(wireRun[0], drumTopSlew, a);   // drum up to the heel sheave
+    stretch(wireRun[1], a, b);             // along the main boom
+    stretch(wireRun[2], b, c);             // round the boom-tip sheave
+    stretch(wireRun[3], c, d);             // down to the jib
+    stretch(wireRun[4], d, e);             // along the jib
+    toSlewFromJib(pFallTopA, f); toSlewFromBlock(pBlockA, g);
+    stretch(fallA, f, g);                  // fall 1
+    toSlewFromJib(pFallTopB, f); toSlewFromBlock(pBlockB, h);
+    stretch(fallB, f, h);                  // fall 2 (two-part reeving)
+  }
+
+  // Call every frame after changing slew / mainBoom / jib angles: keeps the ram joined, the hook
+  // hanging and the running wire on its sheaves
   const qTmp = new THREE.Quaternion();
   crane.userData.update = () => {
     aimLuffRam();
     qTmp.copy(mainBoom.quaternion).multiply(jib.quaternion).invert();
     hookHang.quaternion.copy(qTmp);
+    updateWire();
   };
   crane.userData.update();
 

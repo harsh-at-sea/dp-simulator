@@ -863,33 +863,8 @@ function buildOpenDecksAndTops(superstructureGroup, mats) {
   }
   g.add(new THREE.Mesh(mergeGeometries(ventParts, false), mats.superstructureWhite));
 
-  // Starboard provision crane foundation + bolt ring + marker 'provisionCraneSpot'
-  const spotX = 2.6;
-  const spotZ = -4.2;
-  const spotY = 7.78;
-  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.84, 0.14, 24), mats.darkSteel);
-  plate.position.set(spotX, spotY + 0.07, spotZ);
-  g.add(plate);
-
-  const spotBolts = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 0.08, 6),
-    mats.safetyYellow,
-    16
-  );
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    dummy.position.set(spotX + Math.cos(a) * 0.68, spotY + 0.16, spotZ + Math.sin(a) * 0.68);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    spotBolts.setMatrixAt(i, dummy.matrix);
-  }
-  spotBolts.instanceMatrix.needsUpdate = true;
-  g.add(spotBolts);
-
-  const provisionCraneSpot = new THREE.Object3D();
-  provisionCraneSpot.name = 'provisionCraneSpot';
-  provisionCraneSpot.position.set(spotX, spotY + 0.14, spotZ);
-  superstructureGroup.add(provisionCraneSpot);
+  // Claude: provision crane removed (Harsh, 20 Dec 2026), so no foundation plate or
+  // 'provisionCraneSpot' marker on the deckhouse top.
 
   // B-deck walkway lifebuoy & emergency locker
   const locker = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.1, 0.55), mats.hullRed);
