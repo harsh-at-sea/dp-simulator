@@ -2,3 +2,6 @@ export { createShipMaterials, createSwlPlateTexture, createHazardStripeTexture }
 export { createSubseaCrane } from './ship/subseaCrane.js';
 export { createProvisionCrane } from './ship/provisionCrane.js';
 export { createHull } from './ship/hull.js';
+
+export { createSuperstructure } from './ship/superstructure.js';
+export { createRescueBoat } from './ship/rescueBoat.js';
