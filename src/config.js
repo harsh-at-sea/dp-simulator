@@ -620,9 +620,15 @@ export const CONFIG = {
       dayColor: 0xeef6fa,                                     // day droplet tint
       nightColor: 0x3b4854,                                   // night droplet tint (no glow) // GUESS
     },
+    // Sharp lacy foam & live quality budgets (Reply 5)
+    foamLaceEdgeLow: 0.30,      // lower smoothstep edge for crisper foam break-up (Claude: 0.42 removed almost all foam) // GUESS
+    foamLaceEdgeHigh: 0.48,     // upper smoothstep edge (narrower band = sharper edges) // GUESS
+    foamStreakEdgeLow: 0.40,    // Bft 7+ wind-streak threshold low edge // GUESS
+    foamStreakEdgeHigh: 0.62,   // Bft 7+ wind-streak threshold high edge // GUESS
+    foamBrightnessScale: 0.94,  // keeps foam crisp without brightening above ambient // GUESS
     quality: {
       Low: {
-        rings: [                    // Claude: each step must divide the next one (no cracks)
+        rings: [
           { radius: 64,   step: 2.0 },
           { radius: 256,  step: 8.0 },
           { radius: 1500, step: 32.0 },
@@ -631,6 +637,8 @@ export const CONFIG = {
         reflection: false,
         reflectionSize: 256,
         detailLayers: 2,
+        foamDetailScale: 0.75,
+        splashBudget: 620,
       },
       Medium: {
         rings: [
@@ -642,6 +650,8 @@ export const CONFIG = {
         reflection: false,
         reflectionSize: 256,
         detailLayers: 3,
+        foamDetailScale: 1.0,
+        splashBudget: 1460,
       },
       High: {
         rings: [
@@ -654,6 +664,8 @@ export const CONFIG = {
         reflection: true,
         reflectionSize: 512,
         detailLayers: 3,
+        foamDetailScale: 1.25,
+        splashBudget: 3120,
       },
     },
   },

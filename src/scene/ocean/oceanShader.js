@@ -167,6 +167,12 @@ export const oceanFragmentShader = /* glsl */ `
   uniform float uFoamStreakStrength;
   uniform float uFoamCellScaleA;
   uniform float uFoamCellScaleB;
+  uniform float uFoamDetailScale;
+  uniform float uFoamLaceEdgeLow;
+  uniform float uFoamLaceEdgeHigh;
+  uniform float uFoamStreakEdgeLow;
+  uniform float uFoamStreakEdgeHigh;
+  uniform float uFoamBrightnessScale;
 
   // Hull-water interaction uniforms (Reply 3)
   uniform float uHullHalfLen;
@@ -279,8 +285,8 @@ export const oceanFragmentShader = /* glsl */ `
 
     // Advected coordinates drifting downwind + with current
     vec2 driftOffset = (uWindDir * uFoamAdvectScale * max(1.0, uWindSpeed * 0.25) + uCurrentVel) * uTime;
-    vec2 foamUvA = (vWorldPos.xz - driftOffset) * uFoamCellScaleA;
-    vec2 foamUvB = (vWorldPos.xz - driftOffset * 1.35) * uFoamCellScaleB;
+    vec2 foamUvA = (vWorldPos.xz - driftOffset) * (uFoamCellScaleA * uFoamDetailScale);
+    vec2 foamUvB = (vWorldPos.xz - driftOffset * 1.35) * (uFoamCellScaleB * uFoamDetailScale);
 
     vec4 cellA = texture2D(uFoamMap, foamUvA);
     vec4 cellB = texture2D(uFoamMap, foamUvB);
@@ -292,19 +298,22 @@ export const oceanFragmentShader = /* glsl */ `
     float breakingMask = clamp(max(foldFoam, max(crestFoam, steepFoam)), 0.0, 1.0);
 
     float trailWave = 0.5 + 0.5 * sin(dot(vWorldPos.xz - driftOffset * 0.6, uWindDir) * 0.14 - uTime * uFoamDecayRate);
-    float trailingFoam = breakingMask * mix(0.25, 0.85, trailWave) * cellB.g;
+    // Sharper lacier bubble-lace carving (avoids soft white smudges)
+    float bubbleWeb = smoothstep(0.35, 0.86, cellB.g * 0.72 + cellB.a * 0.48);
+    float trailingFoam = breakingMask * mix(0.15, 0.85, trailWave) * bubbleWeb;
 
-    float laceMask = smoothstep(0.22, 0.82, cellA.r * 0.65 + cellB.g * 0.55);
-    float whitecap = uFoam * bftFactor * foamFadeDist * clamp(breakingMask * laceMask * 1.35 + trailingFoam * 0.55, 0.0, 1.0);
+    float laceSignal = cellA.r * 0.42 + cellB.g * 0.46 + cellB.a * 0.28;
+    float laceMask = smoothstep(uFoamLaceEdgeLow, uFoamLaceEdgeHigh, laceSignal);
+    float whitecap = uFoam * bftFactor * foamFadeDist * clamp(breakingMask * laceMask * 1.25 + trailingFoam * 0.52, 0.0, 1.0);
 
     vec2 windPerp = vec2(-uWindDir.y, uWindDir.x);
     float alongCoord = dot(vWorldPos.xz - driftOffset * 1.5, uWindDir) * 0.028;
-    float acrossCoord = dot(vWorldPos.xz - driftOffset * 1.5, windPerp) * 0.42;
+    float acrossCoord = dot(vWorldPos.xz - driftOffset * 1.5, windPerp) * (0.42 * uFoamDetailScale);
     vec4 streakSample = texture2D(uFoamMap, vec2(alongCoord, acrossCoord));
     float bft7Factor = smoothstep(uFoamStreakMinMs, uFoamStreakMinMs + 10.0, uWindSpeed);
-    float streaks = bft7Factor * uFoamStreakStrength * foamFadeDist * smoothstep(0.45, 0.88, streakSample.b * cellB.g);
+    float streaks = bft7Factor * uFoamStreakStrength * foamFadeDist * smoothstep(uFoamStreakEdgeLow, uFoamStreakEdgeHigh, streakSample.b * bubbleWeb);
 
-    float totalFoam = clamp(max(whitecap, streaks), 0.0, 0.94);
+    float totalFoam = clamp(max(whitecap, streaks), 0.0, 0.92);
 
     // Ship-local coordinates: -Z bow, +X starboard
     vec2 relWorld = vWorldPos.xz - uShipPos;
@@ -325,20 +334,18 @@ export const oceanFragmentShader = /* glsl */ `
       float bandW = clamp(uHullFoamWidth * (0.7 + 0.5 * seaScale), 0.8, 4.0);   // Claude: wider, a 2 m band hid under the hull flare
       float contactBand = (1.0 - smoothstep(-0.2, bandW, abs(edgeDist))) * insideZ;
       float risingWave = smoothstep(0.0, 0.65, vWaveHeight) * 0.45;
-      float contactFoam = (contactBand * (0.68 + risingWave)) * smoothstep(0.15, 0.78, cellA.r * 0.55 + cellB.g * 0.65);
+      float contactFoam = (contactBand * (0.68 + risingWave)) * smoothstep(0.28, 0.84, cellA.r * 0.45 + cellB.g * 0.65);
 
-      // Hull slap spreading patch
       float slapBand = (1.0 - smoothstep(0.0, uHullSlapRadius, max(0.0, edgeDist))) * insideZ;
-      float slapFoam = slapBand * uHullSlapPulse * uHullSlapStrength * cellB.g;
+      float slapFoam = slapBand * uHullSlapPulse * uHullSlapStrength * bubbleWeb;
 
-      // Bow V-wave when relative water speed > 0.5 m/s (very small at DP speeds)
       float speedGate = smoothstep(uBowWaveMinSpeedMs, 5.5, uRelWaterSpeed);
       float bowDist = max(0.0, -zl - 34.0);
       float bowV = exp(-pow((abs(xl) - (0.35 + bowDist * 0.36)) / max(0.7, 1.4 + bowDist * 0.05), 2.0));
       float bowMask = step(zl, -22.0) * smoothstep(-48.0, -35.0, zl) * bowV;
-      float bowFoam = speedGate * uBowWaveStrength * bowMask * smoothstep(0.25, 0.85, cellA.r * 0.5 + cellB.g * 0.7);
+      float bowFoam = speedGate * uBowWaveStrength * bowMask * smoothstep(0.32, 0.86, cellA.r * 0.45 + cellB.g * 0.65);
 
-      hullFoamVal = clamp((contactFoam * uHullFoamStrength + slapFoam + bowFoam) * foamFadeDist, 0.0, 0.96);
+      hullFoamVal = clamp((contactFoam * uHullFoamStrength + slapFoam + bowFoam) * foamFadeDist, 0.0, 0.94);
     }
 
     // Kelvin wake + ring-buffered stern foam trail (subtle so propWash.js stays dominant)
@@ -352,7 +359,6 @@ export const oceanFragmentShader = /* glsl */ `
         * step(0.0, aftDist)
         * (1.0 - smoothstep(0.0, uWakeTrailLength * 0.75, aftDist));
 
-      // Closest match in stern wake ring buffer for curved turning tracks
       float trailAcc = 0.0;
       for (int i = 0; i < ${WAKE_SAMPLES}; i++) {
         if (i >= uWakeCount) break;
@@ -365,17 +371,17 @@ export const oceanFragmentShader = /* glsl */ `
       }
 
       wakeFoamVal = clamp(
-        (kelvinArm * uWakeKelvinStrength + trailAcc * uWakeTrailStrength * cellB.g) * speedK * foamFadeDist,
+        (kelvinArm * uWakeKelvinStrength + trailAcc * uWakeTrailStrength * bubbleWeb) * speedK * foamFadeDist,
         0.0,
         0.72
       );
     }
 
-    totalFoam = clamp(max(totalFoam, max(hullFoamVal, wakeFoamVal)), 0.0, 0.96);
+    totalFoam = clamp(max(totalFoam, max(hullFoamVal, wakeFoamVal)), 0.0, 0.94);
 
     // Darken water slightly in heavy foam/storm and apply night/flash foam lighting
     col *= 1.0 - 0.28 * uFoam;
-    vec3 foamCol = vec3(0.88, 0.92, 0.95) * uFoamLight * mix(0.76, 1.0, laceMask);
+    vec3 foamCol = vec3(0.84, 0.89, 0.93) * uFoamLight * uFoamBrightnessScale * mix(0.68, 1.0, laceMask);
     col = mix(col, foamCol, totalFoam);
 
     // Scene linear fog matching the rest of the simulator

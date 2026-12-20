@@ -106,6 +106,12 @@ export function createSea(scene) {
     uFoamStreakStrength: { value: O.foamStreakStrength ?? 0.78 },
     uFoamCellScaleA: { value: O.foamCellScaleA ?? 0.16 },
     uFoamCellScaleB: { value: O.foamCellScaleB ?? 0.52 },
+    uFoamDetailScale: { value: O.quality.High.foamDetailScale ?? 1.0 },
+    uFoamLaceEdgeLow: { value: O.foamLaceEdgeLow ?? 0.42 },
+    uFoamLaceEdgeHigh: { value: O.foamLaceEdgeHigh ?? 0.74 },
+    uFoamStreakEdgeLow: { value: O.foamStreakEdgeLow ?? 0.58 },
+    uFoamStreakEdgeHigh: { value: O.foamStreakEdgeHigh ?? 0.86 },
+    uFoamBrightnessScale: { value: O.foamBrightnessScale ?? 0.94 },
 
     ...hullWater.uniforms,
 
@@ -163,6 +169,7 @@ export function createSea(scene) {
     water.add(lod.group);
 
     uniforms.uDetailLayers.value = q.detailLayers;
+    uniforms.uFoamDetailScale.value = q.foamDetailScale ?? 1.0;
     uniforms.uUseReflection.value = q.reflection && reflectionEnabled && enabled.reflection ? 1 : 0;
 
     if (reflectSize !== q.reflectionSize) {
