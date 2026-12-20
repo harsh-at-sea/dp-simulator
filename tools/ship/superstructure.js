@@ -5,7 +5,7 @@ import { addAccommodationDetails } from './accommodationDetails.js';
 
 /**
  * Creates the 'superstructure' group with accommodation, deckhouse,
- * wheelhouse/bridge, floodlight markers, and accommodation/aft details.
+ * wheelhouse/bridge, floodlight markers, and accommodation details.
  */
 export function createSuperstructure() {
   const group = new THREE.Group();

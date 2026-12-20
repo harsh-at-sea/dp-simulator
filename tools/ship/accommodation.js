@@ -110,36 +110,6 @@ function buildDeckCapStrip({ name, zStart, zEnd, yFn, halfWidthFn, material, ste
   return mesh;
 }
 
-function buildHandrailRun(points, height, mat) {
-  const parts = [];
-  const dummy = new THREE.Object3D();
-  const postGeom = new THREE.CylinderGeometry(0.024, 0.024, height, 6);
-
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    const g = postGeom.clone();
-    g.translate(p.x, p.y + height * 0.5, p.z);
-    parts.push(prepForMerge(g));
-
-    if (i < points.length - 1) {
-      const q = points[i + 1];
-      const v0 = new THREE.Vector3(p.x, p.y + height, p.z);
-      const v1 = new THREE.Vector3(q.x, q.y + height, q.z);
-      const dir = new THREE.Vector3().subVectors(v1, v0);
-      const len = dir.length();
-      if (len > 0.02) {
-        const rail = new THREE.CylinderGeometry(0.024, 0.024, len, 6);
-        dummy.position.copy(v0).addScaledVector(dir, 0.5);
-        dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-        dummy.updateMatrix();
-        rail.applyMatrix4(dummy.matrix);
-        parts.push(prepForMerge(rail));
-      }
-    }
-  }
-  return new THREE.Mesh(mergeGeometries(parts, false), mat);
-}
-
 function buildDeckhouse(mats, accWindowGlassMat) {
   const group = new THREE.Group();
   group.name = 'deckhouse';
@@ -221,6 +191,7 @@ function buildDeckhouse(mats, accWindowGlassMat) {
     new THREE.BoxGeometry(portHalfB * 1.94, 0.18, len + 0.2),
     mats.darkSteel
   );
+  roof.name = 'deckhouseTopDeck';
   roof.position.set(0, topDeckY + 0.09, zMid);
   roof.receiveShadow = true;
   group.add(roof);
@@ -230,12 +201,8 @@ function buildDeckhouse(mats, accWindowGlassMat) {
   frcRecess.position.set(stbdX - recessDepth * 0.5, recessFloorY, -5.25);
   group.add(frcRecess);
 
-  // Claude: removed the old floating stair treads (no stringers or rails) that stood
-  // in the middle of the deckhouse aft face. The stair towers in accommodationDetails.js
-  // replace them.
-
   const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.11, 10, 18), mats.rescueOrange);
-  buoy.position.set(-1.5, 4.5, zAft + 0.12);
+  buoy.position.set(0, 4.5, zAft + 0.12);
   group.add(buoy);
 
   const dhWin = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.08), accWindowGlassMat);
@@ -258,7 +225,6 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
   const zStart = HULL_DIMS.forecastleStepZ; // -8.0
   const zStem = HULL_DIMS.stemDeckZ; // -39.8
 
-  // Flush A/B red side walls continuing all the way to the stem above bulwark top
   group.add(
     buildLoftedWallStrip({
       name: 'abTierRedWalls',
@@ -272,7 +238,6 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
     })
   );
 
-  // Full-width B-deck walkway from z = -8.0 to -31.0
   group.add(
     buildDeckCapStrip({
       name: 'bDeckFullWalkway',
@@ -285,16 +250,6 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
     })
   );
 
-  // Handrails at outer edge of B-deck walkway
-  for (const side of [-1, 1]) {
-    const railPts = [];
-    for (let z = zStart; z >= -29.0; z -= 2.4) {
-      railPts.push({ x: side * (getDeckHalfBeam(z) - 0.1), y: 10.48, z });
-    }
-    group.add(buildHandrailRun(railPts, 1.0, mats.superstructureWhite));
-  }
-
-  // Enclosed V-shaped white forecastle roof deck
   group.add(
     buildDeckCapStrip({
       name: 'forecastleVDeck',
@@ -307,7 +262,6 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
     })
   );
 
-  // Rounded bull-nose coaming along V-deck edge
   for (const side of [-1, 1]) {
     const pts = [];
     for (let i = 0; i <= 24; i++) {
@@ -321,16 +275,8 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
     );
     coaming.name = side < 0 ? 'forecastleCoamingPort' : 'forecastleCoamingStbd';
     group.add(coaming);
-
-    const railPts = pts.filter((_, idx) => idx % 3 === 0).map((p) => ({
-      x: p.x * 0.96,
-      y: p.y + 0.25,
-      z: p.z,
-    }));
-    group.add(buildHandrailRun(railPts, 0.95, mats.superstructureWhite));
   }
 
-  // C tier (white, inset ~0.8 m, y = 10.4 to 13.2, z = -8.0 to -29.4)
   const cEnd = -29.4;
   group.add(
     buildLoftedWallStrip({
@@ -345,7 +291,6 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
     })
   );
 
-  // Closed aft bulkheads at z = -8.0 (plain doors removed; replaced by watertight doors in Reply 3)
   const abHalfW = getDeckHalfBeam(zStart);
   const abAftWall = new THREE.Mesh(
     new THREE.BoxGeometry(abHalfW * 2, 2.8, 0.28),
@@ -364,15 +309,13 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
   cAftWall.position.set(0, 10.4 + 1.4, zStart + 0.14);
   group.add(cAftWall);
 
-  // Forward closing bulkhead at z = -31.0
   const fwdClose = new THREE.Mesh(
-    new THREE.BoxGeometry(getDeckHalfBeam(zEndPlaceholder(zStart)) * 1.6, 5.2, 0.28),
+    new THREE.BoxGeometry(getDeckHalfBeam(-31.0) * 1.6, 5.2, 0.28),
     mats.hullRed
   );
   fwdClose.position.set(0, 7.6, -31.0);
   group.add(fwdClose);
 
-  // Deck vents
   const ventParts = [];
   for (const sx of [-4.2, 4.2]) {
     const v = new THREE.CylinderGeometry(0.22, 0.25, 0.9, 10);
@@ -382,10 +325,6 @@ function buildAccommodationBlock(mats, accWindowGlassMat) {
   group.add(new THREE.Mesh(mergeGeometries(ventParts, false), mats.superstructureWhite));
 
   return group;
-}
-
-function zEndPlaceholder(fallback) {
-  return fallback === -8.0 ? -31.0 : fallback;
 }
 
 export function createAccommodation() {
