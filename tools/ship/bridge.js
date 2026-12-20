@@ -380,32 +380,7 @@ export function createBridge() {
   monkeyIsland.position.set(0, roofY + 0.24, zMid - 0.4);
   bridge.add(monkeyIsland);
 
-  // Forward conning console (3 screens, 2 chairs)
-  const fwdConsole = createConsoleUnit(mats, consoleScreen, { width: 3.4, screens: 3, flip: false });
-  fwdConsole.position.set(0, deckY, zFwd + 1.35);
-  bridge.add(fwdConsole);
-
-  for (const sx of [-0.9, 0.9]) {
-    const ch = createChair(mats);
-    ch.position.set(sx, deckY, zFwd + 2.35);
-    bridge.add(ch);
-  }
-
-  // Aft DP station along aft windows (3 screens facing forward, joystick box, 2 chairs)
-  const aftDp = createConsoleUnit(mats, consoleScreen, { width: 3.2, screens: 3, flip: true });
-  aftDp.position.set(0, deckY, zAft - 0.95);
-  bridge.add(aftDp);
-
-  const joystick = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.35), mats.safetyYellow);
-  joystick.position.set(0.65, deckY + 0.88, zAft - 1.35);
-  bridge.add(joystick);
-
-  for (const sx of [-0.85, 0.85]) {
-    const ch = createChair(mats);
-    ch.position.set(sx, deckY, zAft - 2.05);
-    ch.rotation.y = Math.PI;
-    bridge.add(ch);
-  }
+  // Consoles, chairs and DP screens are built in bridgeInterior.js (Claude, 20 Dec).
 
   // Camera markers
   const bridgeEye = new THREE.Object3D();

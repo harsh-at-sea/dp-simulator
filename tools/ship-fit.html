@@ -14,12 +14,14 @@ Propeller rpm <input id="rpm" type="range" min="-100" max="100" value="30"> <spa
 <label><input id="cargo" type="checkbox" checked> Deck cargo</label>
 <label><input id="water" type="checkbox"> Water</label>
 <label><input id="davit" type="checkbox"> Davit out</label><br>
-Views: <button data-v="over">Overview</button> <button data-v="stern">Thrusters</button> <button data-v="bow">Bow tunnels</button> <button data-v="deck">Cargo deck</button> <button data-v="mast">Mast</button>
+Views: <button data-v="over">Overview</button> <button data-v="stern">Thrusters</button> <button data-v="bow">Bow tunnels</button> <button data-v="deck">Cargo deck</button> <button data-v="mast">Mast</button> <button data-v="dp">DP station</button> <button data-v="conning">Conning</button> <button data-v="dpscreen">DP screens close</button>
 </div>
 <script type="module">
 // Test page only (Claude): all the new ship parts together at their real positions.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createBridgeScreens } from './ship/bridgeScreens.js';
+import { createDemoBridgeState } from './ship/bridgeDemoState.js';
 import { createHull, createSuperstructure, createSubseaCrane, createRescueBoat, createRescueDavit, createThrusters, createDeckOutfit } from './shipPartsModel.js';
 const r = new THREE.WebGLRenderer({ antialias: true });
 r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio); r.shadowMap.enabled = true; document.body.appendChild(r.domElement);
@@ -39,7 +41,7 @@ water.rotation.x = -Math.PI / 2; water.visible = false; s.add(water);
 const mi = sup.getObjectByName('monkeyIslandAssembly');
 const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 3000);
 const ctl = new OrbitControls(cam, r.domElement);
-const views = { over: [[-55, 32, 65], [0, 4, 5]], stern: [[14, -6, 56], [0, -3.5, 36]], bow: [[14, -2.5, -40], [4, -2.9, -28.5]], deck: [[14, 18, 48], [0, 2, 14]], mast: [[-22, 26, -40], [0, 24, -21]] };
+const views = { over: [[-55, 32, 65], [0, 4, 5]], stern: [[14, -6, 56], [0, -3.5, 36]], bow: [[14, -2.5, -40], [4, -2.9, -28.5]], deck: [[14, 18, 48], [0, 2, 14]], mast: [[-22, 26, -40], [0, 24, -21]], dp: [[0, 15.2, -13.6], [0, 14.1, -8.6]], conning: [[0, 15.0, -24.6], [0, 14.1, -29.4]], dpscreen: [[0, 14.75, -9.9], [0, 14.3, -8.75]] };
 const go = (k) => { cam.position.set(...views[k][0]); ctl.target.set(...views[k][1]); ctl.update(); };
 go('over');
 document.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => go(b.dataset.v));
@@ -57,6 +59,9 @@ const sync = () => {
 $('davit').onchange = () => { davit.userData.setDeploy?.($('davit').checked ? 1 : 0); };
 sync();
 addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); r.setSize(innerWidth, innerHeight); });
+// Bridge screens: DEMO data here. In the simulator they will be fed from the real DP system.
+const screens = createBridgeScreens(sup);
+const demo = createDemoBridgeState();
 const clock = new THREE.Clock();
-r.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); thr.userData.update(dt); mi?.userData.update?.(dt); ctl.update(); r.render(s, cam); });
+r.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); thr.userData.update(dt); demo.step(dt); screens.update(dt, demo); mi?.userData.update?.(dt); ctl.update(); r.render(s, cam); });
 </script></body></html>

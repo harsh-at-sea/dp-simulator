@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildBridgeInterior } from './bridgeInterior.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createShipMaterials } from './materials.js';
 
@@ -293,102 +294,7 @@ function buildBridgeInteriorDetails(mats, screenMat) {
   matMesh.position.set(0, deckY + 0.01, zMid);
   g.add(matMesh);
 
-  // Forward conning console (sloped top below sillY, split around x = 0 for clear bridgeEye view)
-  for (const side of [-1, 1]) {
-    const segW = 2.6;
-    const cx = side * 2.15;
-    const cz = zFwd + 0.85;
-
-    const desk = new THREE.BoxGeometry(segW, 0.62, 0.75);
-    desk.translate(cx, deckY + 0.31, cz);
-    steelParts.push(prepForMerge(desk));
-
-    const sloped = new THREE.BoxGeometry(segW + 0.08, 0.08, 0.84);
-    sloped.rotateX(0.18);
-    sloped.translate(cx, sillY - 0.05, cz);
-    creamParts.push(prepForMerge(sloped));
-
-    // 3 screens per wing side of console (clear of x = 0)
-    for (const dx of [-0.85, 0, 0.85]) {
-      const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, 0.05), mats.darkSteel);
-      bezel.position.set(cx + dx, sillY + 0.16, cz + 0.18);
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.3), screenMat);
-      scr.position.set(cx + dx, sillY + 0.16, cz + 0.21);
-      scr.rotation.y = Math.PI;
-      g.add(bezel, scr);
-    }
-
-    // Engine/thruster levers & handset
-    const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.26, 8), mats.safetyYellow);
-    lever.position.set(cx + side * 0.6, sillY + 0.08, cz + 0.02);
-    g.add(lever);
-
-    // Instanced buttons/knobs
-    for (let b = 0; b < 10; b++) {
-      dummy.position.set(cx - 0.9 + b * 0.2, sillY - 0.01, cz - 0.12);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      buttonMatrices.push(dummy.matrix.clone());
-    }
-
-    // Helm chairs with armrests (offset off x = 0)
-    const chairX = side * 1.35;
-    const chairZ = zFwd + 2.25;
-    const seat = new THREE.BoxGeometry(0.56, 0.1, 0.52);
-    seat.translate(chairX, deckY + 0.56, chairZ);
-    rubberParts.push(prepForMerge(seat));
-    for (const armDx of [-0.28, 0.28]) {
-      const arm = new THREE.BoxGeometry(0.06, 0.05, 0.42);
-      arm.translate(chairX + armDx, deckY + 0.78, chairZ);
-      steelParts.push(prepForMerge(arm));
-    }
-  }
-
-  // Low steering stand / tiller strictly below sillY (y <= 13.78)
-  const helmPed = new THREE.BoxGeometry(0.42, 0.52, 0.42);
-  helmPed.translate(0, deckY + 0.26, zFwd + 1.05);
-  steelParts.push(prepForMerge(helmPed));
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 8, 16), mats.darkSteel);
-  wheel.rotation.x = Math.PI * 0.35;
-  wheel.position.set(0, deckY + 0.56, zFwd + 1.05);
-  g.add(wheel);
-
-  // Aft DP station along aft windows (screens facing forward, clear of x = 0 line of sight)
-  const aftConsoleZ = zAft - 0.75;
-  const aftDesk = new THREE.BoxGeometry(7.2, 0.62, 0.72);
-  aftDesk.translate(0, deckY + 0.31, aftConsoleZ);
-  steelParts.push(prepForMerge(aftDesk));
-
-  for (const sx of [-2.4, -1.15, 1.15, 2.4]) {
-    const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, 0.05), mats.darkSteel);
-    bezel.position.set(sx, sillY + 0.14, aftConsoleZ - 0.18);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.3), screenMat);
-    scr.position.set(sx, sillY + 0.14, aftConsoleZ - 0.21);
-    g.add(bezel, scr);
-  }
-
-  // Joystick with base, keyboard & trackball, alarm lamps
-  const joyBase = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.12, 12), mats.darkSteel);
-  joyBase.position.set(0.95, sillY - 0.02, aftConsoleZ - 0.05);
-  const joyKnob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), mats.safetyYellow);
-  joyKnob.position.set(0.95, sillY + 0.14, aftConsoleZ - 0.05);
-  g.add(joyBase, joyKnob);
-
-  const kb = new THREE.BoxGeometry(0.48, 0.03, 0.18);
-  kb.translate(-0.95, sillY + 0.01, aftConsoleZ - 0.05);
-  rubberParts.push(prepForMerge(kb));
-
-  const alarmMat = new THREE.MeshStandardMaterial({
-    color: 0xef4444,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.7,
-    roughness: 0.3,
-  });
-  for (let i = 0; i < 6; i++) {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), alarmMat);
-    lamp.position.set(-2.8 + i * 0.22, sillY + 0.04, aftConsoleZ + 0.22);
-    g.add(lamp);
-  }
+  // Forward conning console, helm and the aft DP station are now built in bridgeInterior.js (Claude, 20 Dec).
 
   // Overhead console strip above forward windows (instruments + clock)
   const ohBar = new THREE.BoxGeometry(5.6, 0.16, 0.55);
@@ -480,6 +386,7 @@ export function addBridgeDetails(superstructureGroup) {
   details.add(buildFramesVisorAndWipers(mats));
   details.add(buildBridgeWingsAndFrontGear(superstructureGroup, mats, screenMat));
   details.add(buildBridgeInteriorDetails(mats, screenMat));
+  details.add(buildBridgeInterior(mats));   // consoles, chairs and live DP screens
 
   superstructureGroup.add(details);
   return details;

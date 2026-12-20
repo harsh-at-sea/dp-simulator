@@ -496,6 +496,7 @@ function buildStairTowerSide(side, mats) {
       if (e === 'aft')  { a = new THREE.Vector3(xa, y, Math.max(za, zb)); b = new THREE.Vector3(xb, y, Math.max(za, zb)); }
       if (e === 'fwd')  { a = new THREE.Vector3(xa, y, Math.min(za, zb)); b = new THREE.Vector3(xb, y, Math.min(za, zb)); }
       if (e === 'out')  { const x = side < 0 ? Math.min(xa, xb) : Math.max(xa, xb); a = new THREE.Vector3(x, y, za); b = new THREE.Vector3(x, y, zb); }
+      if (e === 'in')   { const x = side < 0 ? Math.max(xa, xb) : Math.min(xa, xb); a = new THREE.Vector3(x, y, za); b = new THREE.Vector3(x, y, zb); }
       for (const h of [0.5, 1.0]) railParts.push(tube(a.clone().setY(y + h), b.clone().setY(y + h), 0.022));
       for (const p of [a, b]) railParts.push(tube(p, p.clone().setY(y + 1.0), 0.022));
       const len = a.distanceTo(b);
@@ -508,10 +509,15 @@ function buildStairTowerSide(side, mats) {
   const S = side;
   // 1) cargo deck -> landing -> deckhouse top, on the deckhouse aft face
   const zA = -0.9;
-  flight(S * 8.2, 2.07, S * 5.6, 4.8, zA);
-  landing(S * 5.6, S * 4.5, 4.8, zA - W / 2, zA + W / 2, ['aft']);
-  flight(S * 4.5, 4.8, S * 1.9, 7.6, zA);
-  landing(S * 1.9, S * 0.8, 7.6, zA - W / 2, -1.5, ['aft', 'out']);
+  // Claude fix (20 Dec): moved 1.2 m inboard and made the flights a little steeper (54 deg, normal
+  // for ship's stairs). Before, the foot of the stairs was at x 8.2, only 0.5 m from the bulwark
+  // and right at the start of the crash rail, so you stepped off into the rail. Now the foot is at
+  // x 7.0 with the crash rail starting aft of it. The top landing rail is on the INBOARD end
+  // (it was across the end where the flight arrives).
+  flight(S * 7.0, 2.07, S * 5.0, 4.8, zA);
+  landing(S * 5.0, S * 4.0, 4.8, zA - W / 2, zA + W / 2, ['aft']);
+  flight(S * 4.0, 4.8, S * 2.0, 7.6, zA);
+  landing(S * 2.0, S * 0.9, 7.6, zA - W / 2, -1.5, ['aft', 'in']);
 
   // 2) deckhouse top -> B-deck aft balcony, against the accommodation aft wall
   const zB = -6.9;
@@ -759,11 +765,11 @@ function buildOpenDecksAndTops(superstructureGroup, mats) {
     );
     addGate(side * 5.6, side * 8.2, dhY, -6.9);
     if (side < 0) {
-      addSegment(new THREE.Vector3(-6.4, dhY, -1.55), new THREE.Vector3(-1.9, dhY, -1.55));
-      addGate(-1.9, -0.8, dhY, -1.55);
+      addSegment(new THREE.Vector3(-6.4, dhY, -1.55), new THREE.Vector3(-2.0, dhY, -1.55));
+      addGate(-2.0, -0.9, dhY, -1.55); // Claude: matches the moved stair landing
     } else {
-      addSegment(new THREE.Vector3(1.9, dhY, -1.55), new THREE.Vector3(6.4, dhY, -1.55));
-      addGate(0.8, 1.9, dhY, -1.55);
+      addSegment(new THREE.Vector3(2.0, dhY, -1.55), new THREE.Vector3(6.4, dhY, -1.55));
+      addGate(0.9, 2.0, dhY, -1.55);
     }
   }
 

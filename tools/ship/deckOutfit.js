@@ -73,10 +73,10 @@ function containerTexture(baseHex, label, sub, w = 1024, h = 512) {
 function buildCrashRails(P, M) {
   const X = 8.2;                                   // just inboard of the bulwark stays
   const H = [0.75, 1.45, 2.15];
-  const zFront = -0.6;
+  const zFront = 1.4;               // Claude: starts aft of the stair foot (stairs land at z -1.4..-0.4)
   // uprights at the bulwark-stay stations (every 2.5 m from z 38 forward); gap at the bollards (z 32.8 / 35.2)
   const posts = [];
-  for (let z = 30.5; z >= zFront; z -= 2.5) posts.push(z);
+  for (let z = 30.5; z > zFront + 0.5; z -= 2.5) posts.push(z);
   posts.push(zFront);
   const runs = [[zFront, 30.5]];
   for (const s of [-1, 1]) {
