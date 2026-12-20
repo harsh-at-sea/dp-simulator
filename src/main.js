@@ -262,6 +262,15 @@ function frame(now) {
   cams.update(ship, frameTime);
   underwater.update(cams.camera);
   updateGraphics(frameTime);
+  { // ship pose for the hull foam, bow wave and wake (ocean Reply 3)
+    const hRad = ship.headingDeg * Math.PI / 180;
+    sea.setShip({
+      x: vesselMesh.position.x, z: vesselMesh.position.z, headingDeg: ship.headingDeg,
+      heave: env.motion.heave, rollDeg: env.motion.roll, pitchDeg: env.motion.pitch,
+      vx: ship.u * Math.sin(hRad) + ship.v * Math.cos(hRad),        // East speed, m/s
+      vz: -(ship.u * Math.cos(hRad) - ship.v * Math.sin(hRad)),     // world z = -North
+    });
+  }
   sea.update(frameTime, env.waveTrains(), vesselMesh.position.x, vesselMesh.position.z, simTime, env.settings.waveHs);
   sea.setWind(env.settings.windFromDeg, env.settings.windKn * 0.5144);       // true wind drives the chop and ripples
   sea.setCurrent(env.settings.currentToDeg, env.settings.currentKn * 0.5144);

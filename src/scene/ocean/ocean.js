@@ -3,8 +3,9 @@
 //
 // In simple English:
 // Connects the LOD ring geometry, procedural normal map and foam maps,
-// wave math, custom shader, and optional planar reflection camera (High
-// quality). Exposes the exact API expected by main.js and atmosphere.js.
+// hull-water interaction uniforms, wave math, custom shader, and optional
+// planar reflection camera (High quality). Exposes the exact API expected
+// by main.js and atmosphere.js.
 // =============================================================
 
 import * as THREE from 'three';
@@ -12,6 +13,7 @@ import { CONFIG } from '../../config.js';
 import { DEG2RAD } from '../../utils/units.js';
 import { createWaveState } from './waveMath.js';
 import { makeRippleNormalMap, makeFoamTextures } from './oceanTextures.js';
+import { createHullWaterState } from './hullWater.js';
 import { buildOceanLodRings } from './oceanGeometry.js';
 import { oceanVertexShader, oceanFragmentShader } from './oceanShader.js';
 
@@ -22,6 +24,7 @@ export function createSea(scene) {
   const UW = CONFIG.underwater;
 
   const waveState = createWaveState();
+  const hullWater = createHullWaterState();
   const normalMap = makeRippleNormalMap(O.normalMapSize, O.normalMapWaves);
   const foamMap = makeFoamTextures(O.normalMapSize);
 
@@ -104,6 +107,8 @@ export function createSea(scene) {
     uFoamCellScaleA: { value: O.foamCellScaleA ?? 0.16 },
     uFoamCellScaleB: { value: O.foamCellScaleB ?? 0.52 },
 
+    ...hullWater.uniforms,
+
     fogColor: { value: new THREE.Color(F.colour) },
     fogNear: { value: F.near },
     fogFar: { value: F.far },
@@ -114,7 +119,7 @@ export function createSea(scene) {
     vertexShader: oceanVertexShader,
     fragmentShader: oceanFragmentShader,
     side: THREE.DoubleSide,
-    transparent: false,
+    transparent: true,
   });
 
   // Expose a single root Mesh so legacy callers referencing `sea.water.material.uniforms` keep working
@@ -195,6 +200,7 @@ export function createSea(scene) {
   function setCurrent(toDeg, speedMs) {
     const rad = toDeg * DEG2RAD;
     uniforms.uCurrentVel.value.set(Math.sin(rad) * speedMs, -Math.cos(rad) * speedMs);
+    hullWater.setCurrent(toDeg, speedMs);
   }
 
   function setEnabled(key, on) {
@@ -205,9 +211,12 @@ export function createSea(scene) {
       uniforms.uChopCount.value = waveState.getChopCount();
     }
     if (key === 'foam') {
-      const h = lastHs;                   // Claude: keep the current Hs (was reset to 0)
+      const h = lastHs;
       lastHs = -1;
       setSeaState(Math.max(0, h));
+    }
+    if (key === 'hullFoam' || key === 'wake') {
+      hullWater.setEnabled(enabled.hullFoam, enabled.wake);
     }
     if (key === 'reflection') {
       reflectionEnabled = enabled.reflection;
@@ -236,10 +245,6 @@ export function createSea(scene) {
     uniforms.uFoamLight.value = foamBase() + (O.foamFlashBoost ?? 0.9) * f;
   }
 
-  /**
-   * Optional planar reflection render helper for High quality.
-   * Callers with access to renderer/camera can invoke sea.renderReflection(renderer, camera).
-   */
   const clipPlane = new THREE.Plane();
   const qCam = new THREE.Quaternion();
   const lookAtPos = new THREE.Vector3();
@@ -290,9 +295,9 @@ export function createSea(scene) {
       uniforms.fogFar.value = scene.fog.far;
     }
 
+    hullWater.update(dt, shipPose, simTime);
     lod.snapTo(centreX, centreZ);
     setSeaState(Hs);
-    void dt; void shipPose;
   }
 
   applyQuality(qualityName);

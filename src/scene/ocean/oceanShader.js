@@ -8,14 +8,17 @@
 // 2. Fragment shader: blends 3 drifting ripple normal maps, adds Fresnel
 //    sky/planar reflection, sharp sun glitter sparkles, turquoise subsurface
 //    glow through thin crests, Beaufort-scaled Voronoi/cellular whitecaps,
-//    advected trailing foam, Bft 7+ wind streaks, scene fog, night darkening,
-//    lightning flash, and underwater back-side colour when viewed from below.
+//    advected trailing foam, Bft 7+ wind streaks, hull-water contact foam,
+//    hull slap, bow V-wave, Kelvin/stern wake ring buffer, below-deck
+//    hull clipping, scene fog, night darkening, lightning flash, and
+//    underwater back-side colour when viewed from below.
 // =============================================================
 
 import { CONFIG } from '../../config.js';
 
 const MAX_PHYS = CONFIG.ocean.maxPhysicsWaves;
 const MAX_CHOP = CONFIG.ocean.maxChopWaves;
+const WAKE_SAMPLES = CONFIG.ocean.wakeHistoryCount ?? 64;
 
 export const oceanVertexShader = /* glsl */ `
   uniform float uPhysA[${MAX_PHYS}];
@@ -119,6 +122,7 @@ export const oceanFragmentShader = /* glsl */ `
   uniform sampler2D uNormalMap;
   uniform sampler2D uFoamMap;
   uniform sampler2D uReflectMap;
+  uniform sampler2D uHullWaterlineMap;
   uniform float     uUseReflection;
   uniform float     uReflectionMix;
   uniform float     uReflectionDistort;
@@ -164,6 +168,30 @@ export const oceanFragmentShader = /* glsl */ `
   uniform float uFoamCellScaleA;
   uniform float uFoamCellScaleB;
 
+  // Hull-water interaction uniforms (Reply 3)
+  uniform float uHullHalfLen;
+  uniform float uHullMaxBeam;
+  uniform float uHullCargoDeckY;
+  uniform vec2  uShipPos;
+  uniform float uShipHeadingRad;
+  uniform float uShipSpeed;
+  uniform float uRelWaterSpeed;
+  uniform vec2  uRelWaterDir;
+  uniform float uHullFoamEnable;
+  uniform float uWakeEnable;
+  uniform float uHullFoamWidth;
+  uniform float uHullFoamStrength;
+  uniform float uHullSlapRadius;
+  uniform float uHullSlapStrength;
+  uniform float uHullSlapPulse;
+  uniform float uBowWaveMinSpeedMs;
+  uniform float uBowWaveStrength;
+  uniform float uWakeTrailLength;
+  uniform float uWakeKelvinStrength;
+  uniform float uWakeTrailStrength;
+  uniform int   uWakeCount;
+  uniform vec4  uWakeHistory[${WAKE_SAMPLES}];
+
   uniform vec3  fogColor;
   uniform float fogNear;
   uniform float fogFar;
@@ -179,6 +207,11 @@ export const oceanFragmentShader = /* glsl */ `
     float c = cos(rot), s = sin(rot);
     vec2 uv = mat2(c, -s, s, c) * xz * scale + drift;
     return texture2D(uNormalMap, uv).xyz * 2.0 - 1.0;
+  }
+
+  float hullHalfBeamAtZ(float zl) {
+    float u = clamp((zl + uHullHalfLen) / (uHullHalfLen * 2.0), 0.0, 1.0);
+    return texture2D(uHullWaterlineMap, vec2(u, 0.5)).r * uHullMaxBeam;
   }
 
   void main() {
@@ -258,15 +291,12 @@ export const oceanFragmentShader = /* glsl */ `
     float steepFoam = smoothstep(0.12, 0.32, length(vNormal.xz)) * 0.45;
     float breakingMask = clamp(max(foldFoam, max(crestFoam, steepFoam)), 0.0, 1.0);
 
-    // Trailing foam persists over ~5-10 s via slow phase-advected decay mask
     float trailWave = 0.5 + 0.5 * sin(dot(vWorldPos.xz - driftOffset * 0.6, uWindDir) * 0.14 - uTime * uFoamDecayRate);
     float trailingFoam = breakingMask * mix(0.25, 0.85, trailWave) * cellB.g;
 
-    // Lacy cellular breakup (bright core, broken edges)
     float laceMask = smoothstep(0.22, 0.82, cellA.r * 0.65 + cellB.g * 0.55);
     float whitecap = uFoam * bftFactor * foamFadeDist * clamp(breakingMask * laceMask * 1.35 + trailingFoam * 0.55, 0.0, 1.0);
 
-    // Long wind-aligned streaks at Bft 7+ (wind >= ~13.9 m/s)
     vec2 windPerp = vec2(-uWindDir.y, uWindDir.x);
     float alongCoord = dot(vWorldPos.xz - driftOffset * 1.5, uWindDir) * 0.028;
     float acrossCoord = dot(vWorldPos.xz - driftOffset * 1.5, windPerp) * 0.42;
@@ -275,6 +305,73 @@ export const oceanFragmentShader = /* glsl */ `
     float streaks = bft7Factor * uFoamStreakStrength * foamFadeDist * smoothstep(0.45, 0.88, streakSample.b * cellB.g);
 
     float totalFoam = clamp(max(whitecap, streaks), 0.0, 0.94);
+
+    // Ship-local coordinates: -Z bow, +X starboard
+    vec2 relWorld = vWorldPos.xz - uShipPos;
+    float cH = cos(uShipHeadingRad);
+    float sH = sin(uShipHeadingRad);
+    float xl = relWorld.x * cH + relWorld.y * sH;
+    float zl = -relWorld.x * sH + relWorld.y * cH;
+
+    float insideZ = 1.0 - smoothstep(uHullHalfLen - 1.5, uHullHalfLen + 1.0, abs(zl));
+    float hb = hullHalfBeamAtZ(clamp(zl, -uHullHalfLen, uHullHalfLen));
+    float edgeDist = abs(xl) - hb;
+    float insideHull = insideZ * (1.0 - smoothstep(-0.35, 0.25, edgeDist));
+
+    // Hull-water foam (contact foam, hull slap, bow wave)
+    float hullFoamVal = 0.0;
+    if (uHullFoamEnable > 0.5) {
+      float seaScale = clamp(uWaveAmp * 2.2, 0.25, 1.6);
+      float bandW = clamp(uHullFoamWidth * (0.7 + 0.5 * seaScale), 0.8, 4.0);   // Claude: wider, a 2 m band hid under the hull flare
+      float contactBand = (1.0 - smoothstep(-0.2, bandW, abs(edgeDist))) * insideZ;
+      float risingWave = smoothstep(0.0, 0.65, vWaveHeight) * 0.45;
+      float contactFoam = (contactBand * (0.68 + risingWave)) * smoothstep(0.15, 0.78, cellA.r * 0.55 + cellB.g * 0.65);
+
+      // Hull slap spreading patch
+      float slapBand = (1.0 - smoothstep(0.0, uHullSlapRadius, max(0.0, edgeDist))) * insideZ;
+      float slapFoam = slapBand * uHullSlapPulse * uHullSlapStrength * cellB.g;
+
+      // Bow V-wave when relative water speed > 0.5 m/s (very small at DP speeds)
+      float speedGate = smoothstep(uBowWaveMinSpeedMs, 5.5, uRelWaterSpeed);
+      float bowDist = max(0.0, -zl - 34.0);
+      float bowV = exp(-pow((abs(xl) - (0.35 + bowDist * 0.36)) / max(0.7, 1.4 + bowDist * 0.05), 2.0));
+      float bowMask = step(zl, -22.0) * smoothstep(-48.0, -35.0, zl) * bowV;
+      float bowFoam = speedGate * uBowWaveStrength * bowMask * smoothstep(0.25, 0.85, cellA.r * 0.5 + cellB.g * 0.7);
+
+      hullFoamVal = clamp((contactFoam * uHullFoamStrength + slapFoam + bowFoam) * foamFadeDist, 0.0, 0.96);
+    }
+
+    // Kelvin wake + ring-buffered stern foam trail (subtle so propWash.js stays dominant)
+    float wakeFoamVal = 0.0;
+    if (uWakeEnable > 0.5 && uShipSpeed > 0.35) {   // Claude: gate on ship speed, not current past a stopped ship
+      float aftDist = zl - uHullHalfLen;
+      float speedK = smoothstep(0.35, 5.0, uShipSpeed);
+      float kelvinAngle = tan(radians(19.5));
+      float armX = kelvinAngle * max(0.0, aftDist);
+      float kelvinArm = exp(-pow((abs(xl) - armX) / 2.2, 2.0))
+        * step(0.0, aftDist)
+        * (1.0 - smoothstep(0.0, uWakeTrailLength * 0.75, aftDist));
+
+      // Closest match in stern wake ring buffer for curved turning tracks
+      float trailAcc = 0.0;
+      for (int i = 0; i < ${WAKE_SAMPLES}; i++) {
+        if (i >= uWakeCount) break;
+        vec4 wEntry = uWakeHistory[i];
+        float age = wEntry.z;
+        float fadeAge = 1.0 - smoothstep(0.0, 62.0, age);
+        float d2 = length(vWorldPos.xz - wEntry.xy);
+        float width = 5.5 + age * 0.25;
+        trailAcc = max(trailAcc, (1.0 - smoothstep(0.0, width, d2)) * fadeAge);
+      }
+
+      wakeFoamVal = clamp(
+        (kelvinArm * uWakeKelvinStrength + trailAcc * uWakeTrailStrength * cellB.g) * speedK * foamFadeDist,
+        0.0,
+        0.72
+      );
+    }
+
+    totalFoam = clamp(max(totalFoam, max(hullFoamVal, wakeFoamVal)), 0.0, 0.96);
 
     // Darken water slightly in heavy foam/storm and apply night/flash foam lighting
     col *= 1.0 - 0.28 * uFoam;
@@ -285,6 +382,9 @@ export const oceanFragmentShader = /* glsl */ `
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
     col = mix(col, fogColor, fogFactor);
 
+    // Clip sea surface only where it is below cargo deck inside the hull outline
+    float clipMask = (insideHull > 0.65 && vWorldPos.y < uHullCargoDeckY) ? 0.0 : 1.0;
+    if (clipMask < 0.5) discard;            // Claude: material is opaque, so alpha alone would not hide it
     gl_FragColor = vec4(col, 1.0);
   }
 `;

@@ -587,6 +587,19 @@ export const CONFIG = {
     foamCellScaleA: 0.16,       // 1/m, coarse cellular foam tiling // GUESS
     foamCellScaleB: 0.52,       // 1/m, fine lacy bubble foam tiling // GUESS
     foamFlashBoost: 0.9,        // lightning flash lift on foam brightness // GUESS
+    // Hull-water interaction (Reply 3)
+    hullFoamWidth: 2.6,         // m, base contact foam band width around waterline (Claude: 1.4 was hidden under the flare) // GUESS
+    hullFoamStrength: 0.72,     // strength of churned waterline foam // GUESS
+    hullSlapRadius: 6.0,        // m, spread radius of hull-slap foam patches (4-8 m) // GUESS
+    hullSlapStrength: 0.55,     // intensity of hull-slap foam // GUESS
+    bowWaveMinSpeedMs: 0.5,     // m/s, relative water speed threshold for bow V-wave
+    bowWaveStrength: 0.85,      // intensity of bow wave at transit speed // GUESS
+    wakeHistoryCount: 64,       // samples in stern wake ring buffer (~60 s of track)
+    wakeSampleInterval: 0.95,   // s, seconds between stern ring-buffer samples // GUESS
+    wakeTrailLength: 150.0,     // m, decay distance of turbulent stern foam trail
+    wakeKelvinStrength: 0.32,   // subtle Kelvin arm strength (avoids doubling propWash.js) // GUESS
+    wakeTrailStrength: 0.28,    // subtle stern trail strength (avoids doubling propWash.js) // GUESS
+    cargoDeckClipY: 2.0,        // m, cargo deck height for below-deck hull clipping // GUESS
     quality: {
       Low: {
         rings: [                    // Claude: each step must divide the next one (no cracks)
