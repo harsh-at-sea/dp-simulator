@@ -41,7 +41,10 @@ function isQuadInsideTunnel(a, b, c, d) {
   for (const t of TUNNELS) {
     const dy = cy - t.y;
     const dz = cz - t.z;
-    if (dy * dy + dz * dz < t.radius * t.radius * 0.85) {
+    // Claude: cut a slightly LARGER hole; the ragged edge is hidden under the conforming
+    // collar plate added in createHull (buildTunnelOpening)
+    const rc = t.radius + 0.2;
+    if (dy * dy + dz * dz < rc * rc) {
       return true;
     }
   }
@@ -62,13 +65,11 @@ function buildLoftedShell(stationZs, profiles, aboveMat, bootMat, belowMat) {
     for (let i = ptsPerStation - 1; i >= 0; i--) {
       const src = prof[i];
       const p = { x: -src.x, y: src.y, z };
-      snapPointToTunnelRim(p);
-      loop.push(p);
+      loop.push(p); // Claude: no snapping to the tunnel rim (it bent quads into spikes)
     }
     for (let i = 1; i < ptsPerStation; i++) {
       const src = prof[i];
       const p = { x: src.x, y: src.y, z };
-      snapPointToTunnelRim(p);
       loop.push(p);
     }
     return loop;
@@ -477,6 +478,93 @@ function buildBilgeKeels(mat) {
   return mesh;
 }
 
+// -----------------------------------------------------------------------------
+// Claude (finish pass, 20 Dec): clean bow-thruster tunnel opening. The shell has a hole cut a
+// little larger than the tunnel; on each side a COLLAR plate (an annulus from r = R to R + 0.75
+// that follows the hull surface, 1-2 cm proud, same paint and UVs as the shell) hides the ragged
+// edge, a black rim ring marks the opening, vertical GRILLE bars follow the hull curve, and the
+// tunnel SLEEVE runs from one side's hull surface to the other's (its ends follow the hull, so
+// nothing sticks out). The propeller inside stays visible between the grille bars.
+// -----------------------------------------------------------------------------
+function buildTunnelOpening(hull, t, mats) {
+  const R = t.radius;
+  const SEG = 56;
+  const off = t.name === 'tunnel1' ? 0.012 : 0.017;    // different offsets: overlapping collars never flicker
+  const hb = (z, y) => getHalfBreadthAt(z, y);
+  const collars = [];
+  const darkInside = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8, metalness: 0.3, side: THREE.DoubleSide });
+
+  // sleeve
+  {
+    const pos = [];
+    for (let i = 0; i < SEG; i++) {
+      const a0 = (i / SEG) * Math.PI * 2, a1 = ((i + 1) / SEG) * Math.PI * 2;
+      const y0 = t.y + Math.sin(a0) * R, z0 = t.z + Math.cos(a0) * R;
+      const y1 = t.y + Math.sin(a1) * R, z1 = t.z + Math.cos(a1) * R;
+      const x0 = hb(z0, y0), x1 = hb(z1, y1);
+      pos.push(-x0, y0, z0, x0, y0, z0, x1, y1, z1, -x0, y0, z0, x1, y1, z1, -x1, y1, z1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    const sleeve = new THREE.Mesh(g, darkInside);
+    sleeve.name = t.name + 'Sleeve';
+    hull.add(sleeve);
+  }
+
+  for (const side of [-1, 1]) {
+    // collar plate (annulus) following the hull
+    const RINGS = 5, R2 = R + 0.75;
+    const pos = [], uv = [], idx = [];
+    for (let r = 0; r <= RINGS; r++) {
+      const rr = R + (R2 - R) * (r / RINGS);
+      for (let i = 0; i <= SEG; i++) {
+        const a = (i / SEG) * Math.PI * 2;
+        const y = t.y + Math.sin(a) * rr, z = t.z + Math.cos(a) * rr;
+        pos.push(side * (hb(z, y) + off), y, z);
+        uv.push(z / 288, y / 32);                       // same UVs as the shell texture
+      }
+    }
+    const row = SEG + 1;
+    for (let r = 0; r < RINGS; r++) for (let i = 0; i < SEG; i++) {
+      const a = r * row + i, b = a + 1, c = a + row, d = c + 1;
+      if (side > 0) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);   // normals point outward
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const collar = new THREE.Mesh(g, mats.hullRed);     // material replaced by the painted bottom material
+    collar.name = t.name + 'Collar';
+    collar.receiveShadow = true;
+    hull.add(collar);
+    collars.push(collar);
+
+    // rim ring
+    const rimPts = [];
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const y = t.y + Math.sin(a) * R, z = t.z + Math.cos(a) * R;
+      rimPts.push(new THREE.Vector3(side * (hb(z, y) + 0.02), y, z));
+    }
+    const rim = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 64, 0.055, 8, true), mats.darkSteel);
+    hull.add(rim);
+
+    // vertical grille bars following the hull curve
+    for (let dz = -R + 0.22; dz < R - 0.1; dz += 0.24) {
+      const h = Math.sqrt(R * R - dz * dz) - 0.02;
+      const pts = [];
+      for (let k = 0; k <= 8; k++) {
+        const y = t.y - h + (2 * h * k) / 8, z = t.z + dz;
+        pts.push(new THREE.Vector3(side * (hb(z, y) + 0.02), y, z));
+      }
+      hull.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.022, 5, false), mats.darkSteel));
+    }
+  }
+  return collars;
+}
+
 function getTunnelSpanX(z, y) {
   const halfB = getHalfBreadthAt(z, y);
   return Math.max(1.2, halfB * 2);
@@ -557,33 +645,15 @@ export function createHull() {
     )
   );
 
+  const tunnelCollars = [];
   for (const t of TUNNELS) {
     const marker = new THREE.Object3D();
     marker.name = t.name;
     marker.position.set(0, t.y, t.z);
     hull.add(marker);
 
-    const spanX = getTunnelSpanX(t.z, t.y);
-    const sleeveGeom = new THREE.CylinderGeometry(t.radius, t.radius, spanX, 28, 1, true);
-    sleeveGeom.rotateZ(Math.PI / 2);
-    const sleeve = new THREE.Mesh(sleeveGeom, mats.wireRope);
-    sleeve.position.set(0, t.y, t.z);
-    hull.add(sleeve);
-
-    const rimCurvePts = [];
-    const rimSegs = 32;
-    for (let i = 0; i <= rimSegs; i++) {
-      const a = (i / rimSegs) * Math.PI * 2;
-      rimCurvePts.push(new THREE.Vector3(0, t.y + Math.sin(a) * t.radius, t.z + Math.cos(a) * t.radius));
-    }
-    const rimCurve = new THREE.CatmullRomCurve3(rimCurvePts, true);
-    const rimGeom = new THREE.TubeGeometry(rimCurve, 36, 0.065, 10, true);
-    const halfSpan = spanX * 0.5;
-    for (const side of [-1, 1]) {
-      const rim = new THREE.Mesh(rimGeom, mats.darkSteel);
-      rim.position.x = side * halfSpan;
-      hull.add(rim);
-    }
+    // Claude (finish pass): clean tunnel opening, see buildTunnelOpening()
+    tunnelCollars.push(...buildTunnelOpening(hull, t, mats));
   }
 
   for (const pod of POD_SEATS) {
@@ -608,6 +678,9 @@ export function createHull() {
   addHullFittings(hull, mats);
   // Reply 3: paint, deck textures, red deck grid, name / draught / Plimsoll / rescue zone decals
   applyHullPaint(hull, mats);
+  // the tunnel collar plates wear the same painted/texture material as the bottom shell
+  const belowShell = hull.getObjectByName('hullShellBelow');
+  for (const c of tunnelCollars) if (belowShell) c.material = belowShell.material;
 
   return hull;
 }

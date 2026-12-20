@@ -131,7 +131,11 @@ export function createBridge() {
   const mullionMat = mats.superstructureWhite;
   for (const side of [-1, 1]) {
     const x = side * (width * 0.5 + 0.04);
-    // pane 1: raked front edge -> door
+    // Claude (20 Dec): the wings are now ENCLOSED (see the wing loop below), so the wheelhouse
+    // side is open into the wing from the front corner back to the wing's aft wall (z -25.2):
+    // no pane / wing door there. Panes start at the wing aft wall.
+    const WINGS_ENCLOSED = true;
+    if (!WINGS_ENCLOSED) {
     const sh = new THREE.Shape();
     sh.moveTo(zFrontBot, yBot); sh.lineTo(doorZ0, yBot); sh.lineTo(doorZ0, yTop); sh.lineTo(zFrontTop, yTop); sh.closePath();
     const g1 = new THREE.ShapeGeometry(sh);
@@ -141,8 +145,10 @@ export function createBridge() {
     // after rotateY(-90deg) shape x -> world +z? (x,y,0) -> (0,y,x): yes
     const p1 = new THREE.Mesh(g1, windowGlass);
     bridge.add(p1);
-    // panes aft of the door
-    const zs = [doorZ1, ...cuts.slice(2), zAftEdge];
+    }
+    // panes aft of the wing
+    const zWingAft = zFwd + 4.2;                 // -25.2
+    const zs = [zWingAft, ...cuts.slice(2).filter((z) => z > zWingAft + 0.5), zAftEdge];
     for (let i = 0; i < zs.length - 1; i++) {
       const a = zs[i], b = zs[i + 1];
       const pg = new THREE.PlaneGeometry(b - a, winH);
@@ -153,11 +159,8 @@ export function createBridge() {
     }
     // wall panel above/below the door is the door itself (bridgeDetails); fill the glass band
     // beside the door with a white panel so there is no hole between door and panes
-    const doorFill = new THREE.Mesh(new THREE.BoxGeometry(0.2, winH, doorZ1 - doorZ0), mullionMat);
-    doorFill.position.set(side * (width * 0.5 - 0.06), winY, (doorZ0 + doorZ1) / 2);
-    bridge.add(doorFill);
     // mullions at every pane edge
-    for (const z of [...cuts, ...(zs.slice(1, -1))]) {
+    for (const z of zs.slice(0, -1)) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, winH, 0.08), mullionMat);
       m.position.set(x, winY, z);
       bridge.add(m);
@@ -170,6 +173,23 @@ export function createBridge() {
     const ap = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.06, 0.22), mullionMat);
     ap.position.set(side * (width * 0.5 - 0.06), winY, zAft + 0.02);
     bridge.add(ap);
+  }
+
+  // Claude (20 Dec): white fascia over the dark deck-slab edge on the front and both sides — the
+  // dark 0.18 m slab edge showed as a black line between the bridge and the C deck below.
+  {
+    const fy = deckY - 0.1, fh = 0.26;
+    const front = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, fh, 0.04), mats.superstructureWhite);
+    front.position.set(0, fy, zFwd - 0.14);
+    bridge.add(front);
+    for (const sd of [-1, 1]) {
+      const sideF = new THREE.Mesh(new THREE.BoxGeometry(0.04, fh, len), mats.superstructureWhite);
+      sideF.position.set(sd * (width * 0.5 + 0.14), fy, zMid);
+      bridge.add(sideF);
+    }
+    const aftF = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, fh, 0.04), mats.superstructureWhite);
+    aftF.position.set(0, fy, zAft + 0.14);
+    bridge.add(aftF);
   }
 
   // Claude (finish pass): white soffit under the whole bridge deck and the wings, so the
@@ -225,7 +245,7 @@ export function createBridge() {
     const wingZ = zFwd + 2.1;
     const wingDeck = new THREE.Mesh(
       new THREE.BoxGeometry(wingX - width * 0.5 + 0.6, 0.16, wingLen),
-      mats.darkSteel
+      mats.superstructureWhite   // Claude: white, its edge showed as a black slab under the wing
     );
     wingDeck.position.set(side * (width * 0.5 + 1.4), deckY, wingZ);
     bridge.add(wingDeck);
@@ -251,6 +271,73 @@ export function createBridge() {
     wingBulwark.position.set(side * wingX, deckY + 0.525, wingZ);
     bridge.add(wingBulwark);
 
+    // ---- Claude (20 Dec): ENCLOSED wing — lower bands, raked front glass, outer and aft glass,
+    // header band and a roof extension, so the wing is part of the wheelhouse (like the
+    // reference ship). Corner posts at the outer corners.
+    {
+      const xIn = side * (width * 0.5), xOut = side * wingX;
+      const wW = Math.abs(xOut - xIn);
+      const cx = (xIn + xOut) / 2;
+      const zF = zFwd, zA = wingZ + wingLen / 2;           // -29.4 .. -25.2
+      const yHdr = deckY + lowerBandH + winH;               // top of the glass
+      const hH = roofY - yHdr;
+      // lower bands front and aft (the outer side is the existing wing bulwark)
+      const lf = new THREE.Mesh(new THREE.BoxGeometry(wW, lowerBandH, 0.24), mats.superstructureWhite);
+      lf.position.set(cx, deckY + lowerBandH / 2, zF);
+      bridge.add(lf);
+      const la = new THREE.Mesh(new THREE.BoxGeometry(wW, lowerBandH, 0.24), mats.superstructureWhite);
+      la.position.set(cx, deckY + lowerBandH / 2, zA);
+      bridge.add(la);
+      // glass: front (raked like the wheelhouse front), outer side, aft
+      const gf = new THREE.Mesh(new THREE.PlaneGeometry(wW - 0.2, winH), windowGlass);
+      gf.position.set(cx, winY, zF - 0.18);
+      gf.rotation.x = 0.16;
+      bridge.add(gf);
+      const so = new THREE.Shape();
+      const zfb = zF - 0.18 - Math.sin(0.16) * winH / 2, zft = zF - 0.18 + Math.sin(0.16) * winH / 2;
+      so.moveTo(zfb, winY - winH / 2); so.lineTo(zA, winY - winH / 2); so.lineTo(zA, winY + winH / 2); so.lineTo(zft, winY + winH / 2); so.closePath();
+      const sg = new THREE.ShapeGeometry(so);
+      sg.rotateY(-Math.PI / 2);
+      sg.translate(xOut + side * 0.02, 0, 0);
+      bridge.add(new THREE.Mesh(sg, windowGlass));
+      const ga = new THREE.Mesh(new THREE.PlaneGeometry(wW - 0.2, winH), windowGlass);
+      ga.position.set(cx, winY, zA);
+      bridge.add(ga);
+      // mullions: middle of the outer side, middle of front and aft
+      for (const z of [(zF + zA) / 2]) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, winH, 0.08), mats.superstructureWhite);
+        m.position.set(xOut + side * 0.02, winY, z);
+        bridge.add(m);
+      }
+      // corner posts (front raked, aft vertical)
+      const fp = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.06, 0.22), mats.superstructureWhite);
+      fp.position.set(xOut, winY, zF - 0.18);
+      fp.rotation.x = 0.16;
+      bridge.add(fp);
+      const ap = new THREE.Mesh(new THREE.BoxGeometry(0.22, winH + 0.06, 0.22), mats.superstructureWhite);
+      ap.position.set(xOut, winY, zA);
+      bridge.add(ap);
+      // header bands
+      const hf = new THREE.Mesh(new THREE.BoxGeometry(wW + 0.28, hH, 0.28), mats.superstructureWhite);
+      hf.position.set(cx, yHdr + hH / 2, zF - 0.22);
+      bridge.add(hf);
+      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.28, hH, wingLen + 0.3), mats.superstructureWhite);
+      hs.position.set(xOut, yHdr + hH / 2, wingZ - 0.1);
+      bridge.add(hs);
+      const ha = new THREE.Mesh(new THREE.BoxGeometry(wW + 0.28, hH, 0.28), mats.superstructureWhite);
+      ha.position.set(cx, yHdr + hH / 2, zA);
+      bridge.add(ha);
+      // roof extension over the wing (same thickness and height as the main roof)
+      const re = new THREE.Mesh(new THREE.BoxGeometry(wingX - (width + 0.9) / 2 + 0.25, 0.24, wingLen + 1.25), mats.superstructureWhite);
+      re.position.set(side * ((width + 0.9) / 2 + (wingX - (width + 0.9) / 2 + 0.25) / 2 - 0.001), roofY + 0.12, wingZ - 0.5);
+      re.castShadow = true;
+      bridge.add(re);
+    }
+
+    // ---- Claude (20 Dec): sidelights rebuilt — a black lamp housing with a coloured lens on a
+    // shelf OUTSIDE the wing's outer wall, just above the bulwark, with the black inboard screen
+    // board between lamp and glass (COLREG: shows from ahead to 22.5 deg abaft the beam on its own
+    // side only). The lens mesh keeps the marker name 'sidelightPort' / 'sidelightStbd'.
     const isPort = side < 0;
     const lightMat = new THREE.MeshStandardMaterial({
       color: isPort ? 0xd92626 : 0x16a34a,
@@ -258,14 +345,24 @@ export function createBridge() {
       emissiveIntensity: 0.65,
       roughness: 0.25,
     });
-    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.26), mats.darkSteel);
-    screen.position.set(side * (wingX + 0.08), deckY + 1.15, wingZ - 0.6);
+    const sly = deckY + 1.3, slz = zFwd + 0.75, slx = side * (wingX + 0.34);
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.5), mats.darkSteel);
+    shelf.position.set(side * (wingX + 0.24), sly - 0.17, slz);
+    bridge.add(shelf);
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 1.0), mats.darkSteel);
+    screen.position.set(side * (wingX + 0.12), sly + 0.05, slz - 0.25);
     bridge.add(screen);
-
-    const sidelight = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.26, 12), lightMat);
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 14), mats.darkSteel);
+    housing.position.set(slx, sly, slz);
+    bridge.add(housing);
+    const sidelight = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.18, 14, 1, false, 0, Math.PI), lightMat);
     sidelight.name = isPort ? 'sidelightPort' : 'sidelightStbd';
-    sidelight.position.set(side * (wingX + 0.12), deckY + 1.15, wingZ - 0.6);
+    sidelight.position.set(slx, sly, slz);
+    sidelight.rotation.y = isPort ? 0 : Math.PI;          // lens half faces forward + outboard
     bridge.add(sidelight);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.04, 14), mats.darkSteel);
+    cap.position.set(slx, sly + 0.17, slz);
+    bridge.add(cap);
   }
 
   // Plain closed flat white roof + sun-visor overhang (nothing on top)

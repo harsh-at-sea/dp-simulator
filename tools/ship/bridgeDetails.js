@@ -205,7 +205,8 @@ function buildBridgeWingsAndFrontGear(group, mats, screenMat) {
       mats.superstructureWhite
     );
     door.position.set(side * (width * 0.5 + 0.04), deckY + 1.01, wingZ + 0.85);
-    g.add(door);
+    // Claude (20 Dec): wings are enclosed now — no door between wheelhouse and wing
+    // g.add(door);
 
     const conBase = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.86, 0.52), mats.darkSteel);
     conBase.position.set(side * (wingX - 0.65), deckY + 0.43, zFwd + 0.45);
@@ -218,7 +219,8 @@ function buildBridgeWingsAndFrontGear(group, mats, screenMat) {
 
     const slGroup = new THREE.Group();
     slGroup.name = `searchlight${tag}`;
-    slGroup.position.set(side * (wingX - 0.25), deckY + 1.12, zFwd + 0.25);
+    // Claude (20 Dec): moved from the (now enclosed) wing floor onto the wing ROOF, front corner
+    slGroup.position.set(side * (wingX - 0.45), deckY + 3.1 + 0.24, zFwd + 0.25);
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.38, 10), mats.darkSteel);
     ped.position.y = 0.19;
     const drum = new THREE.Mesh(

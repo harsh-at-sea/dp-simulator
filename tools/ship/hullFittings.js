@@ -371,4 +371,64 @@ export function addHullFittings(hull, mats) {
   hull.add(buildBulwarkStays(mats));
   hull.add(buildFreeingPorts(mats));
   hull.add(buildMooringFittings(mats));
+  hull.add(buildSternGuardRail(mats)); // Claude (20 Dec)
+}
+
+// -----------------------------------------------------------------------------
+// Claude (20 Dec): stern guard rail. Across the stern-roller gap (x -3.6..+3.6) the deck was
+// open to the sea. Real PSVs close it with REMOVABLE stanchions in deck sockets and two chains
+// (taken out when cargo or anchors go over the roller). Yellow stanchions, sagging chains,
+// plus a pipe guard rail on top of the transom bulwark on both sides of the gap. GUESS sizes.
+// -----------------------------------------------------------------------------
+function buildSternGuardRail(mats) {
+  const g = new THREE.Group();
+  g.name = 'sternGuardRail';
+  const deckY = HULL_DIMS.cargoDeckY;            // 2.0
+  const z = 39.3;                                 // just forward of the roller
+  const H = 1.1;
+  const xs = [-3.45, -1.75, 0, 1.75, 3.45];
+  const chainMat = new THREE.MeshStandardMaterial({ color: 0x9a9a95, roughness: 0.45, metalness: 0.8 });
+  for (const x of xs) {
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 10), mats.darkSteel);
+    socket.position.set(x, deckY + 0.05, z);
+    g.add(socket);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, H, 10), mats.safetyYellow);
+    post.position.set(x, deckY + H / 2, z);
+    g.add(post);
+    for (const h of [H * 0.55, H - 0.06]) {
+      const eye = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 5, 10), mats.darkSteel);
+      eye.position.set(x, deckY + h, z);
+      g.add(eye);
+    }
+  }
+  // chains: sagging curves between neighbouring stanchions, two heights
+  for (let i = 0; i < xs.length - 1; i++) {
+    for (const h of [H * 0.55, H - 0.06]) {
+      const a = xs[i], b = xs[i + 1];
+      const pts = [];
+      for (let k = 0; k <= 10; k++) {
+        const t = k / 10;
+        pts.push(new THREE.Vector3(a + (b - a) * t, deckY + h - 0.12 * Math.sin(Math.PI * t), z));
+      }
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.018, 5, false), chainMat));
+    }
+  }
+  // pipe guard rail on top of the transom bulwark, outboard of the gap
+  const top = deckY + HULL_DIMS.cargoBulwarkH;     // bulwark top 3.1
+  const halfB = getHalfBreadthAt(39.8, top) - 0.25;
+  for (const s of [-1, 1]) {
+    const x0 = s * 3.75, x1 = s * halfB;
+    const n = 4;
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + (x1 - x0) * (i / n);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 8), mats.safetyYellow);
+      post.position.set(x, top + 0.3, 39.75);
+      g.add(post);
+    }
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, Math.abs(x1 - x0), 8), mats.safetyYellow);
+    rail.rotation.z = Math.PI / 2;
+    rail.position.set((x0 + x1) / 2, top + 0.6, 39.75);
+    g.add(rail);
+  }
+  return g;
 }

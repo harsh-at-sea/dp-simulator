@@ -86,12 +86,15 @@ function createBoxBoomGeometry({
   // Top & bottom flange plates: tilt first (about their own centre), then move into place
   const topAngle = Math.atan2((tipH - rootH) * 0.5, length);   // negative: the boom gets thinner towards the tip
   const topGeom = new THREE.BoxGeometry(rootW, wallT, length);
-  topGeom.rotateX(-topAngle);
+  // Claude fix (20 Dec): the tilt was the wrong way round — the top plate sloped UP towards the
+  // tip while the cheeks slope down, so it sank into the boom at the root and stood proud of it at
+  // the tip (the "loose outer plate"). Root end is local +z here, so tilt by +topAngle.
+  topGeom.rotateX(topAngle);
   topGeom.translate(0, (rootH + tipH) * 0.25, -length * 0.5);
   parts.push(prepForMerge(topGeom));
 
   const botGeom = new THREE.BoxGeometry(rootW, wallT, length);
-  botGeom.rotateX(topAngle);
+  botGeom.rotateX(-topAngle);
   botGeom.translate(0, -(rootH + tipH) * 0.25, -length * 0.5);
   parts.push(prepForMerge(botGeom));
 
@@ -504,15 +507,19 @@ export function createSubseaCrane({
   // Plate seams & lifting lugs along main boom
   const boomDetailParts = [];
   const clampParts = [];
+  // Claude fix (20 Dec): the seam bands were a fixed 1.55 m tall although the boom tapers from
+  // 1.85 m to 1.05 m, so towards the tip they stuck out above and below the boom like loose
+  // plates, and the lugs floated above the top flange. Both now follow the boom's taper.
+  const boomH = (z) => 1.85 + (1.05 - 1.85) * (-z / mainBoomLength);     // outer depth at z
   for (let z = -2.4; z > -mainBoomLength + 1.0; z -= 2.4) {
-    const seam = new THREE.BoxGeometry(1.32, 1.55, 0.04);
+    const seam = new THREE.BoxGeometry(1.45 + 0.05, boomH(z) + 0.06, 0.05);
     seam.translate(0, 0, z);
     boomDetailParts.push(prepForMerge(seam));
   }
-  for (const zLug of [-3.5, -9.5]) {
-    for (const sx of [-0.68, 0.68]) {
+  for (const zLug of [-3.5, -mainBoomLength * 0.72]) {
+    for (const sx of [-0.5, 0.5]) {
       const lug = new THREE.BoxGeometry(0.1, 0.36, 0.32);
-      lug.translate(sx, 0.92, zLug);
+      lug.translate(sx, boomH(zLug) * 0.5 + 0.18, zLug);
       boomDetailParts.push(prepForMerge(lug));
     }
   }
@@ -535,11 +542,39 @@ export function createSubseaCrane({
   mainBoom.add(new THREE.Mesh(mergeGeometries(boomDetailParts, false), mats.darkSteel));
   mainBoom.add(new THREE.Mesh(mergeGeometries(clampParts, false), mats.safetyYellow));
 
-  // Top walkway handrail along main boom
-  const boomWalkRail = createHandrailSegment(mainBoomLength * 0.86, 0.95, mats, 10);
-  boomWalkRail.rotation.y = Math.PI / 2;
-  boomWalkRail.position.set(0, 1.45, -mainBoomLength * 0.45);
-  mainBoom.add(boomWalkRail);
+  // Top walkway along the main boom (Claude fix): grating on the top flange and handrails on both
+  // edges that FOLLOW the sloping top (the old rail was level at y 1.45 and floated 0.5 m above
+  // the boom near the tip).
+  {
+    const z0 = -0.6, z1 = -mainBoomLength + 1.2;
+    const topY = (z) => boomH(z) * 0.5 + 0.04;
+    const parts = [];
+    const n = 9;
+    for (const sx of [-0.62, 0.62]) {
+      for (let i = 0; i <= n; i++) {
+        const z = z0 + (z1 - z0) * (i / n);
+        const post = new THREE.CylinderGeometry(0.022, 0.022, 0.95, 6);
+        post.translate(sx, topY(z) + 0.475, z);
+        parts.push(prepForMerge(post));
+      }
+      for (const h of [0.5, 0.95]) {
+        const a = new THREE.Vector3(sx, topY(z0) + h, z0), b = new THREE.Vector3(sx, topY(z1) + h, z1);
+        const d = new THREE.Vector3().subVectors(b, a);
+        const rail = new THREE.CylinderGeometry(0.025, 0.025, d.length(), 6);
+        rail.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+        const m = a.clone().add(b).multiplyScalar(0.5);
+        rail.translate(m.x, m.y, m.z);
+        parts.push(prepForMerge(rail));
+      }
+    }
+    mainBoom.add(new THREE.Mesh(mergeGeometries(parts, false), mats.craneCream));
+    // grating strip on the top flange (follows the slope)
+    const len = Math.hypot(z1 - z0, topY(z1) - topY(z0));
+    const grating = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.03, len), mats.darkSteel);
+    grating.position.set(0, (topY(z0) + topY(z1)) / 2 + 0.005, (z0 + z1) / 2);
+    grating.rotation.x = Math.atan2(topY(z0) - topY(z1), z0 - z1) * -1;
+    mainBoom.add(grating);
+  }
 
   // 2 floodlights under main boom
   const lampMat = new THREE.MeshStandardMaterial({

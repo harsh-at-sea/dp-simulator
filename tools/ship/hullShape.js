@@ -37,8 +37,11 @@ export const HULL_DIMS = {
 };
 
 export const TUNNELS = [
-  { name: 'tunnel1', z: -30.0, y: -3.8, radius: 0.95 }, // diameter 1.9 m
-  { name: 'tunnel2', z: -27.0, y: -3.8, radius: 0.95 },
+  // Claude fix (20 Dec): centres raised from y -3.8 to -2.9. At z -30 the forefoot keel rises to
+  // y -4.41, so a 1.9 m tunnel at -3.8 stuck out BELOW the keel (ragged spikes, bent rims).
+  // Now the tunnel bottom (-3.85) is 0.5 m above the keel and the top is 1.95 m below the waterline.
+  { name: 'tunnel1', z: -30.0, y: -2.9, radius: 0.95 }, // diameter 1.9 m
+  { name: 'tunnel2', z: -27.0, y: -2.9, radius: 0.95 },
 ];
 
 export const POD_SEATS = [
@@ -189,12 +192,17 @@ export function getHalfBreadthAt(z, y) {
   const bilgeR = isMidbody ? 1.2 : 0.65 * (1 - 0.5 * bowFactor);
   const vExponent = 1.0 + 1.15 * bowFactor;
 
+  // Claude fix (20 Dec): the bilge must end at the SAME half-breadth where the side above it
+  // starts (xBot). Before, the bilge ended at the waterline half-breadth, wider than xBot in the
+  // bow, so every bow station had an outward step at the top of the bilge = ragged spikes along
+  // the forefoot near the tunnel thrusters. In the parallel midbody nothing changes (xBot = wlHalfB).
+  const xBotSide = Math.max(0.015, wlHalfB * Math.pow(1 - bowFactor * 0.55, 0.5));
   let x;
   if (y <= keelY + bilgeR) {
     const u = Math.max(0, Math.min(1, (y - keelY) / Math.max(0.05, bilgeR)));
-    const flatHalf = Math.max(0.015, (wlHalfB - bilgeR) * (1 - bowFactor * 0.85));
+    const flatHalf = Math.min(xBotSide * 0.98, Math.max(0.015, (wlHalfB - bilgeR) * (1 - bowFactor * 0.85)));
     const arc = Math.sin(u * Math.PI * 0.5);
-    x = flatHalf + arc * Math.max(0.01, wlHalfB - flatHalf);
+    x = flatHalf + arc * Math.max(0.01, xBotSide - flatHalf);
     if (z > 18 && u < 0.35) {
       x *= 0.35 + 0.65 * (u / 0.35);
     }
