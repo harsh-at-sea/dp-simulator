@@ -9,8 +9,8 @@ import { CONFIG } from '../config.js';
 import { VIEW_NAMES } from '../scene/cameras.js';
 
 // Button names: plain ones for visitors, short ones for the 9 operator views (the full name shows on hover)
-const VISITOR_NAMES = ['Overview', 'Bridge', 'Top-down', 'Stern quarter', 'Platform', 'Underwater', 'Aft DP', 'Thrusters', 'Bow thrusters'];
-const OPERATOR_NAMES = ['Orbit', 'Bridge', 'Top', 'Quarter', 'Platform', 'Under', 'Aft DP', 'Stern thr.', 'Bow thr.'];
+const VISITOR_NAMES = ['Overview', 'Bridge', 'Top-down', 'Stern quarter', 'Platform', 'Underwater', 'Aft DP', 'Thrusters', 'Bow thrusters', 'DP screens'];
+const OPERATOR_NAMES = ['Orbit', 'Bridge', 'Top', 'Quarter', 'Platform', 'Under', 'Aft DP', 'Stern thr.', 'Bow thr.', 'DP screens'];
 
 export function createTopBar(root, { cams, onMode, weather, help, labels, toggleCargo, settings, demo }) {
   root.innerHTML = `

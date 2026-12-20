@@ -57,9 +57,22 @@ export function createShipLights(vesselRoot) {
     return s;
   };
 
-  // ---------- Navigation lights: find the lamp meshes from Level 3 ----------
+  // ---------- Navigation lights: find the lamps on the ship ----------
+  // MV AEMA (Dec 2026): markers mastheadFwd, ramTop / ramMid / ramBottom (red-white-red),
+  // sidelightPort / sidelightStbd (lens meshes) and sternLight. Level 3 names still work.
+  const BY_NAME = {
+    mastheadFwd: ['masthead', 0xfff4d6], ramTop: ['ram', 0xff2a1a], ramMid: ['ram', 0xfff4d6], ramBottom: ['ram', 0xff2a1a],
+    sidelightStbd: ['stbd', 0x30ff60], sidelightPort: ['port', 0xff2a1a], sternLight: ['stern', 0xfff4d6],
+  };
   const nav = [];
   vesselRoot.traverse((o) => {
+    if (BY_NAME[o.name]) {
+      const [kind, colour] = BY_NAME[o.name];
+      const s = sprite(colour);
+      o.add(s);
+      nav.push({ kind, s });
+      return;
+    }
     if (!o.isMesh) return;
     let kind = null, colour = null;
     if (o.name === 'mastheadLight') { kind = 'masthead'; colour = 0xfff4d6; }
@@ -76,9 +89,12 @@ export function createShipLights(vesselRoot) {
   // ---------- Deck floodlights + lit windows ----------
   const frame = createShipFrame();
   vesselRoot.add(frame);
+  const MK = vesselRoot.userData.markers || {};
   const spots = [-1, 1].map((side) => {
     const l = new THREE.SpotLight(0xffe2b0, 0, 0, 0.85, 0.6, 2);
-    l.position.set(10.1, side * 6.5, -12.6);    // aft face of the accommodation, C deck height (ship axes)
+    const fl = MK[side < 0 ? 'floodlightPort' : 'floodlightStbd'];
+    if (fl) l.position.set(fl.x, fl.y, fl.z);   // MV AEMA: floodlight markers on the aft face of the bridge deck
+    else l.position.set(10.1, side * 6.5, -12.6);    // aft face of the accommodation, C deck height (ship axes)
     l.target.position.set(-18, side * 3, 0);    // aims aft and down onto the cargo deck
     frame.add(l, l.target);
     const s = sprite(0xffe2b0);
@@ -94,7 +110,9 @@ export function createShipLights(vesselRoot) {
     const mat = new THREE.MeshStandardMaterial({ color: lampColours[name], emissive: lampColours[name], emissiveIntensity: 0, transparent: true, opacity: 0.9 });
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.26, 12), mat);
     m.rotation.x = Math.PI / 2;                 // cylinder along ship z (up/down)
-    m.position.set(12.6, -6.6, -(16.75 + i * 0.3));
+    const dl = MK.dpAlertLamps;                   // MV AEMA: marker on the bridge roof, port side
+    if (dl) m.position.set(dl.x, dl.y, dl.z - 0.2 - i * 0.3);
+    else m.position.set(12.6, -6.6, -(16.75 + i * 0.3));
     frame.add(m);
     const s = sprite(lampColours[name]);
     s.position.copy(m.position);
@@ -103,7 +121,8 @@ export function createShipLights(vesselRoot) {
   });
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), M.grey);
   post.rotation.x = Math.PI / 2;
-  post.position.set(12.6, -6.6, -16.55);
+  if (MK.dpAlertLamps) post.position.set(MK.dpAlertLamps.x, MK.dpAlertLamps.y, MK.dpAlertLamps.z);
+  else post.position.set(12.6, -6.6, -16.55);
   frame.add(post);
 
   const camLocal = new THREE.Vector3();
@@ -135,8 +154,10 @@ export function createShipLights(vesselRoot) {
       sp.s.visible = deckOn;
       sp.s.scale.setScalar(2.5);
     }
-    M.portGlass.emissive.setHex(0xffc98a);
-    M.portGlass.emissiveIntensity = deckOn ? 0.9 * dark : 0;
+    for (const g of [M.portGlass, ...(vesselRoot.userData.windowMaterials || [])]) {   // lit cabin windows
+      g.emissive.setHex(0xffc98a);
+      g.emissiveIntensity = deckOn ? 0.9 * dark : 0;
+    }
     // DP alert lamps
     for (const [name, l] of Object.entries(lamps)) {
       const on = sw.dp && dpStatus === name;

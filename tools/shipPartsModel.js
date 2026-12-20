@@ -1,10 +1,10 @@
-export { createShipMaterials, createSwlPlateTexture, createHazardStripeTexture } from './ship/materials.js';
-export { createSubseaCrane } from './ship/subseaCrane.js';
-export { createProvisionCrane } from './ship/provisionCrane.js';
-export { createHull } from './ship/hull.js';
+export { createShipMaterials, createSwlPlateTexture, createHazardStripeTexture } from '../src/model/ship/materials.js';
+export { createSubseaCrane } from '../src/model/ship/subseaCrane.js';
+export { createProvisionCrane } from '../src/model/ship/provisionCrane.js';
+export { createHull } from '../src/model/ship/hull.js';
 
-export { createSuperstructure } from './ship/superstructure.js';
-export { createRescueBoat } from './ship/rescueBoat.js';
-export { createRescueDavit } from './ship/rescueDavit.js';
-export { createThrusters } from './ship/thrusters.js';
-export { createDeckOutfit } from './ship/deckOutfit.js';
+export { createSuperstructure } from '../src/model/ship/superstructure.js';
+export { createRescueBoat } from '../src/model/ship/rescueBoat.js';
+export { createRescueDavit } from '../src/model/ship/rescueDavit.js';
+export { createThrusters } from '../src/model/ship/thrusters.js';
+export { createDeckOutfit } from '../src/model/ship/deckOutfit.js';

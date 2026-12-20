@@ -16,7 +16,7 @@ export const CONFIG = {
 
   // ---------- Own vessel (PSV) ----------
   vessel: {
-    name: 'PSV DP-2',
+    name: 'MV AEMA',           // ship name (Dec 2026 redesign, Damen PSV 5000 look)
     homePort: 'MUMBAI',       // port of registry, painted on the transom under the name
     loadLineLetters: 'IR',    // classification society letters beside the Plimsoll mark (IR = Indian Register)
     length: 80,               // m, length overall (transom to bulb tip)
@@ -109,18 +109,19 @@ export const CONFIG = {
   // ---------- DP sensors and their positions (Level 3 draws them, Level 8 uses the positions) ----------
   // Ship axes: x fwd of midships, y to starboard, z DOWN from the waterline (so above water z < 0).
   sensors: {
-    dgps1:  { x: 23.6, y: -3.1, z: -21.35, label: 'DGPS 1' },    // GNSS antenna on the port yard arm
-    dgps2:  { x: 23.6, y:  3.1, z: -21.35, label: 'DGPS 2' },    // GNSS antenna on the starboard yard arm
-    anemo1: { x: 23.6, y: -1.1, z: -23.85, label: 'Wind sensor 1' }, // on the mast-top cross bar
-    anemo2: { x: 23.6, y:  1.1, z: -23.85, label: 'Wind sensor 2' },
-    fanbeam: { x: 29.0, y: 0.0, z: -16.9, label: 'Fanbeam laser' }, // on the bridge roof, front edge
+    // Positions = the markers on the MV AEMA mast (src/model/ship/mastTower.js, monkeyIsland.js), 20 Dec 2026
+    dgps1:  { x: 21.0, y: -3.3, z: -28.85, label: 'DGPS 1' },    // GNSS antenna on the port end of the top platform
+    dgps2:  { x: 21.0, y:  3.3, z: -28.85, label: 'DGPS 2' },    // GNSS antenna on the starboard end
+    anemo1: { x: 21.0, y: -1.7, z: -29.9, label: 'Wind sensor 1' }, // on the mast top, port
+    anemo2: { x: 21.0, y:  1.7, z: -29.9, label: 'Wind sensor 2' }, // on the mast top, starboard
+    fanbeam: { x: 30.0, y: 0.0, z: -18.25, label: 'Fanbeam laser' }, // on its pedestal at the front of the bridge roof
     gyro1:  { x: 18.5, y: -1.5, z: -11.5, label: 'Gyro 1' },     // in the gyro room under the bridge
     gyro2:  { x: 18.5, y:  0.0, z: -11.5, label: 'Gyro 2' },
     gyro3:  { x: 18.5, y:  1.5, z: -11.5, label: 'Gyro 3' },
     mru1:   { x: 0.0, y: -1.0, z: 1.0, label: 'MRU 1' },         // near the centre of motion, inside the hull
     mru2:   { x: 0.0, y:  1.0, z: 1.0, label: 'MRU 2' },
-    radar1: { x: 25.0, y: 0.0, z: -19.4, label: 'Radar 1 (X-band)' },
-    radar2: { x: 20.0, y: 0.0, z: -17.7, label: 'Radar 2 (S-band)' },
+    radar1: { x: 23.2, y: 0.0, z: -25.2, label: 'Radar 1 (X-band)' },   // middle mast platform
+    radar2: { x: 23.7, y: 0.0, z: -22.25, label: 'Radar 2 (S-band)' },  // lower mast platform
   },
 
   // ---------- DP controller (Level 9) ----------
@@ -211,7 +212,7 @@ export const CONFIG = {
   ui: {
     startMode: 'VISITOR',      // 'VISITOR' (big buttons, full-screen 3D) or 'OPERATOR' (full DP console)
     debugKeys: false,          // true = old test keys work too: 0-8 cameras, L T K V R
-    visitorViews: [0, 1, 2, 7],   // camera views offered in Visitor mode (Orbit, Bridge, Top-down, Stern thrusters)
+    visitorViews: [0, 1, 9, 2, 7],   // camera views offered in Visitor mode (Orbit, Bridge, DP console, Top-down, Stern thrusters)
     visitorStormSteps: ['Calm', 'Moderate', 'Rough', 'North Sea storm'],   // "Make it stormy" steps through these
     visitorHeadIntoWeatherEvery: 45,   // s, Visitor mode re-points the bow into the wind this often (like a DPO would)
     visitorFailOrder: ['bowTunnel1', 'sternAzimuthStbd', 'bowTunnel2', 'sternAzimuthPort'],   // "Fail a thruster" order
@@ -325,7 +326,7 @@ export const CONFIG = {
 
   // ---------- Taut wire (starboard side, forward end of the cargo deck) ----------
   tautWire: {
-    x: 1.5,                    // m, davit position along the ship
+    x: -28.0,                  // m, davit position along the ship (starboard side, aft: clear of the deckhouse and cargo)
     outreach: 1.8,             // m, boom tip outside the ship's side
     boomTipAboveWL: 6.2,       // m, height of the sheave at the boom tip
     weightDiameter: 0.7,       // m, clump weight (about 0.5 t, GUESS)
@@ -715,7 +716,8 @@ export const CONFIG = {
     far: 20000,               // m, farthest visible distance
     orbit: { forward: -110, starboard: 90, up: 55, minDistance: 25, maxDistance: 1500 },
     bridge: { forward: 27.4, starboard: 0, up: 15.0, lookAhead: 300 }, // eye behind the forward bridge console
-    bridgeAft: { forward: 13.6, starboard: 0, up: 15.3, lookAtForward: -12, lookAtUp: 0 }, // DPO at the aft DP console, looking down over the cargo deck
+    bridgeAft: { forward: 9.8, starboard: 0, up: 15.3, lookAtForward: -12, lookAtUp: 0 }, // DPO at the aft DP console, looking down over the cargo deck
+    dpConsole: { forward: 9.95, starboard: 0, up: 14.7, lookForward: 8.7, lookStarboard: 0, lookUp: 14.3 }, // behind the DP chair, looking at the live DP screens
     topDown: { height: 280 },
     sternQuarter: { forward: -75, starboard: 45, up: 22 },
     platform: { up: 39, outsideDeck: 1, lookAtUp: 3 },  // camera at the South edge of the top deck, looking at the ship

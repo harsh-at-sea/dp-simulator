@@ -38,7 +38,7 @@
   <script type="module">
     // =============================================================
     // ship-viewer.html — preview ONE ship deck part made by Gemini.
-    // 1. Gemini's files go in tools/shipPartsModel.js and tools/ship/*.js
+    // 1. Gemini's files go in tools/shipPartsModel.js and src/model/ship/*.js
     // 2. Open this page with Live Server: .../tools/ship-viewer.html
     // 3. Pick the part in the list (or add ?part=createProvisionCrane to the address)
     // It shows the part standing on a deck with a 1.8 m person for scale,
@@ -119,7 +119,7 @@
       mod = await import('./shipPartsModel.js');
     } catch (err) {
       info.innerHTML = `<span class="bad"><b>Could not load tools/shipPartsModel.js</b></span><br>${err.message}<br><br>` +
-        `Save Gemini's files as<br><b>tools/shipPartsModel.js</b> and <b>tools/ship/*.js</b><br>and press F12 → Console for the red error.`;
+        `Save Gemini's files as<br><b>tools/shipPartsModel.js</b> and <b>src/model/ship/*.js</b><br>and press F12 → Console for the red error.`;
       console.error(err);
     }
     if (mod) {

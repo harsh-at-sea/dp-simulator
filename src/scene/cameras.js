@@ -8,6 +8,7 @@
 //   5 Underwater    : below the surface, looking up at the hull
 //   6 Aft DP station: from the aft bridge console, over the cargo deck
 //   7 Stern thrusters, 8 Bow thrusters : underwater close-ups (Level 4)
+//   9 DP console    : behind the DP operator's chair, looking at the live DP screens
 // Positions are given relative to the ship (forward, starboard, up)
 // in config.js, so every view follows the ship when it moves.
 // Level 12: SMOOTH MOVES — when the view changes, the camera glides from where
@@ -25,7 +26,7 @@ import { CONFIG } from '../config.js';
 import { nedToWorld, shipPointToWorld, createShipFrame } from '../utils/coords.js';
 
 export const VIEW_NAMES = ['Orbit', 'Bridge', 'Top-down', 'Stern quarter', 'Platform', 'Underwater', 'Aft DP station',
-  'Stern thrusters', 'Bow thrusters'];
+  'Stern thrusters', 'Bow thrusters', 'DP console'];
 
 export function createCameraRig(domElement) {
   const c = CONFIG.cameras;
@@ -152,8 +153,8 @@ export function createCameraRig(domElement) {
       camera.lookAt(tmpB.copy(shipPos).setY(u.lookAtUp));
     }
 
-    else if (view === 7 || view === 8) { // Thruster close-ups, both fixed to the ship
-      const v = view === 7 ? c.sternThrusters : c.bowThrusters;
+    else if (view === 7 || view === 8 || view === 9) { // Thruster close-ups and the DP console, fixed to the ship
+      const v = view === 7 ? c.sternThrusters : view === 8 ? c.bowThrusters : c.dpConsole;
       P(ship, v.forward, v.starboard, v.up, camera.position);
       look(P(ship, v.lookForward, v.lookStarboard, v.lookUp, tmpB));
     }

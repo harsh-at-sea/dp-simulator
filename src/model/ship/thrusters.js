@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CONFIG } from '../../src/config.js';
-import { createPropeller } from '../../src/model/propeller.js';
+import { CONFIG } from '../../config.js';
+import { createPropeller } from '../propeller.js';
 import { TUNNELS, POD_SEATS, getHalfBreadthAt } from './hullShape.js';
 
 // =============================================================================

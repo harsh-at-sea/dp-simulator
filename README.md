@@ -147,25 +147,27 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 | `consequence.js` | DP-2 check: could the ship hold after losing bus A or bus B? |
 | `eventLog.js` | Event log and download |
 
-### `src/model` — the 3D ship
+### `src/model` — the 3D ship (MV AEMA, Damen PSV 5000 look, 80 m x 18 m)
 | File | Purpose |
 |---|---|
-| `vessel.js` | Puts the ship together and moves it |
-| `hullShape.js`, `hull.js` | Hull lofted from stations, bulbous bow, skeg, decks, thruster openings |
-| `hullTextures.js`, `hullMarks.js`, `hullFittings.js` | Paint, name, draught marks, Plimsoll mark, bulwarks, fenders, anchors |
-| `superstructure.js`, `mast.js` | Accommodation, bridge, consoles, mast, radars, navigation lights |
-| `dpEquipment.js` | DGPS antennas, Fanbeam, taut wire, anemometers, markers |
-| `deckEquipment.js` | Cargo rails, rescue boat, crane, liferafts, deck cargo |
-| `thrusters.js`, `propeller.js` | Tunnel thrusters and azimuth pods with twisted propeller blades |
-| `parts.js` | Shared materials and building helpers |
+| `vessel.js` | Puts MV AEMA together from `ship/`, gives the rest of the simulator one API, and moves it |
+| `ship/hullShape.js`, `ship/hull.js`, `ship/hullFittings.js`, `ship/hullPaint.js` | Hull lines, lofted shell, bulbous bow, tunnel openings, fenders, stern roller, paint and marks |
+| `ship/superstructure.js`, `ship/accommodation*.js`, `ship/bridge*.js` | Deckhouse, accommodation, enclosed bridge with wings |
+| `ship/bridgeInterior.js`, `ship/bridgeScreens.js` | DP operator stations, conning console, chairs; the live DP, radar and ECDIS screens |
+| `ship/monkeyIsland.js`, `ship/mastTower.js` | Mast, radars, DGPS, wind sensors, Fanbeam, VSAT, navigation lights |
+| `ship/thrusters.js`, `propeller.js` | 2 bow tunnels + 2 azimuth pods with twisted propeller blades |
+| `ship/deckOutfit.js`, `ship/subseaCrane.js`, `ship/rescueBoat.js`, `ship/rescueDavit.js` | Crash rails, deck cargo, 100 t subsea crane, rescue boat and davit |
+| `dpEquipment.js` | Taut wire, gyro / MRU / thruster markers (Level 3) |
+| Older Level 2/3 files (`hull.js`, `superstructure.js`, `mast.js`, `deckEquipment.js`, `thrusters.js`, `parts.js`, `hullShape.js`) | The first ship; `hullShape.js` and `parts.js` are still used by the taut wire and lights |
 
 ### `src/scene` — the world around the ship
 | File | Purpose |
 |---|---|
-| `renderer.js`, `cameras.js` | Renderer, 9 camera views, smooth moves, idle orbit |
-| `sky.js`, `sea.js`, `underwater.js` | Sky and sun, wave surface, underwater look |
+| `renderer.js`, `cameras.js` | Renderer, 10 camera views (incl. DP screens), smooth moves, idle orbit |
+| `sky.js`, `underwater.js` | Sky and sun, underwater look |
+| `ocean/*.js` | Realistic sea: waves (same as the physics), foam, white horses, hull foam, wake, spray. See `tools/ocean-for-judges.md` |
 | `atmosphere.js` | Day / dusk / night, storm sky, haze and clouds |
-| `rain.js`, `spray.js` | Rain streaks, bow spray |
+| `rain.js` | Rain streaks |
 | `deckWater.js` | Wet deck and rain splashes, green water washing over the aft deck |
 | `lightning.js` | Lightning flashes in a storm |
 | `shipLights.js`, `platformLights.js` | Navigation, deck and DP alert lights; platform lights |
@@ -182,10 +184,11 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 | `demo.js`, `idle.js` | Demo story; slow orbit when idle |
 | `console/*.js` | Operator console: one file per page, joystick, alarm bar |
 | `alarmSound.js`, `labels.js`, `weatherPanel.js`, `sensorPanel.js` | Alarm beeps, 3D name tags, weather sliders, true-vs-estimate panel |
+| `bridgeScreenFeed.js` | Live DP data for the screens on the 3D bridge |
 
 ### Other folders
 - `vendor/three/` — Three.js 0.160.0 (MIT licence), for offline use.
-- `tools/` — the platform model viewer used while building the platform, and the prompts given to Gemini for the platform and ship parts.
+- `tools/` — model viewers (`model-viewer.html`, `ship-viewer.html`, `ship-fit.html`) and the prompts given to Gemini for the platform, ship parts and ocean.
 
 ---
 

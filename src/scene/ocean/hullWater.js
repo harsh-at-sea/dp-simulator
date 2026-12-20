@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config.js';
 import { DEG2RAD } from '../../utils/units.js';
-import { HULL_DIMS, getWaterlineHalfBeam } from '../../../tools/ship/hullShape.js';   // Claude: new MV AEMA hull lines (moves to src/model when the new ship is fitted)
+import { HULL_DIMS, getWaterlineHalfBeam } from '../../model/ship/hullShape.js';   // MV AEMA hull lines
 
 const WAKE_SAMPLES = CONFIG.ocean.wakeHistoryCount ?? 64;
 const SAMPLE_INTERVAL = CONFIG.ocean.wakeSampleInterval ?? 0.95;

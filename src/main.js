@@ -63,7 +63,8 @@ import { createVisitorScreen } from './ui/visitor/visitorScreen.js';
 import { createDisturbance } from './sim/disturbance.js';
 import { createAtmosphere } from './scene/atmosphere.js';
 import { createRain } from './scene/rain.js';
-import { createSplash } from './scene/ocean/splash.js';   // ocean Reply 4: replaces scene/spray.js (kept on disk)
+import { createSplash } from './scene/ocean/splash.js';
+import { createBridgeScreenFeed } from './ui/bridgeScreenFeed.js';   // live data for the 3D bridge screens   // ocean Reply 4: replaces scene/spray.js (kept on disk)
 import { createDeckWater } from './scene/deckWater.js';
 import { createLightning } from './scene/lightning.js';
 import { createShipLights } from './scene/shipLights.js';
@@ -167,11 +168,14 @@ const events = createEventLog(() => simTime);
 const power = createPower(thrusterModel);
 const failures = createFailures({ model: thrusterModel, power, sensors, log: events });
 const consequence = createConsequence({ model: thrusterModel, power, dp, log: events });
+let screenTimer = 0, screenFeed = null;   // live bridge screens (made after the alarms, below)
 const alarms = createAlarms({
   dp, nav, model: thrusterModel, power, consequence, log: events, getSimTime: () => simTime,
   getRadii: () => (opConsole ? opConsole.radii() : { warn: CONFIG.console.warningRadius, alarm: CONFIG.console.alarmRadius }),
 });
 const sound = createAlarmSound();
+screenFeed = createBridgeScreenFeed({ nav, dp, thrusterModel, env, alarms, consequence, sensors,
+  platformNE: { north: CONFIG.platform.north, east: CONFIG.platform.east } });
 events.add('INFO', 'Simulator started');
 
 function physicsStep(dt) {
@@ -259,6 +263,12 @@ function frame(now) {
   setpointMarker.update(dp.state, (x, z) => env.elevation(x, z, simTime));
   buoy.position.y = env.elevation(buoy.position.x, buoy.position.z, simTime);   // buoy rides the waves
   skyParts.setShadowCentre(vesselMesh.position);   // shadows follow the ship
+  // Live bridge screens: refresh 4 times a second, only when the camera is near the ship
+  screenTimer += frameTime;
+  if (screenFeed && screenTimer >= 0.25 && cams.camera.position.distanceTo(vesselMesh.position) < 120) {
+    vesselMesh.userData.screens.update(screenTimer, screenFeed.refresh(screenTimer));
+    screenTimer = 0;
+  }
   cams.update(ship, frameTime);
   underwater.update(cams.camera);
   updateGraphics(frameTime);

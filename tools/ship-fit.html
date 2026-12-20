@@ -20,8 +20,8 @@ Views: <button data-v="over">Overview</button> <button data-v="stern">Thrusters<
 // Test page only (Claude): all the new ship parts together at their real positions.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createBridgeScreens } from './ship/bridgeScreens.js';
-import { createDemoBridgeState } from './ship/bridgeDemoState.js';
+import { createBridgeScreens } from '../src/model/ship/bridgeScreens.js';
+import { createDemoBridgeState } from '../src/model/ship/bridgeDemoState.js';
 import { createHull, createSuperstructure, createSubseaCrane, createRescueBoat, createRescueDavit, createThrusters, createDeckOutfit } from './shipPartsModel.js';
 const r = new THREE.WebGLRenderer({ antialias: true });
 r.setSize(innerWidth, innerHeight); r.setPixelRatio(devicePixelRatio); r.shadowMap.enabled = true; document.body.appendChild(r.domElement);
