@@ -40,7 +40,7 @@ export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, sp
       scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
     }
     rain.build(q.rainDrops);
-    spray.build(q.sprayParticles);
+    spray.setQuality(name);                            // ocean spray and splash pools (ocean/splash.js)
     shipLights.setSpotlights(q.deckSpotlights);
     platformLights.setLamps(q.deckSpotlights);
     atmosphere.setClouds(q.clouds);
@@ -54,7 +54,8 @@ export function createGraphics({ renderer, scene, skyParts, atmosphere, rain, sp
     const apply = {
       stormSky: () => atmosphere.setStormSky(on),
       rain: () => { rain.setEnabled(on); deckWater.setRain(on); },   // also deck splashes and the wet deck
-      bowSpray: () => spray.setEnabled(on),
+      bowSpray: () => spray.setEnabled('spray', on),   // bow slam + hull side + stern splash
+      spindrift: () => spray.setEnabled('spindrift', on),
       navLights: () => shipLights.setNav(on),
       deckLights: () => { shipLights.setDeck(on); platformLights.setEnabled(on); },
       dpAlertLights: () => shipLights.setDp(on),

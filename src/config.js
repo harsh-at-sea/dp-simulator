@@ -159,7 +159,8 @@ export const CONFIG = {
     effects: {                 // starting state of each on/off switch
       stormSky: true,          // darker sky, haze and clouds as the weather gets worse
       rain: true,              // rain streaks from Rough weather up (heavier in a storm)
-      bowSpray: true,          // spray when the bow meets a wave
+      bowSpray: true,          // spray when the bow meets a wave, waves hitting the hull sides and the stern
+      spindrift: true,         // spray torn off the crests by the wind in a gale (Bft 8+)
       navLights: true,         // navigation + RAM lights glow (and the sector rules apply)
       deckLights: true,        // deck floodlights, lit windows, platform lights (at dusk / night)
       dpAlertLights: true,     // green / yellow / red DP alert lamps on the bridge roof
@@ -600,6 +601,25 @@ export const CONFIG = {
     wakeKelvinStrength: 0.32,   // subtle Kelvin arm strength (avoids doubling propWash.js) // GUESS
     wakeTrailStrength: 0.28,    // subtle stern trail strength (avoids doubling propWash.js) // GUESS
     cargoDeckClipY: 2.0,        // m, cargo deck height for below-deck hull clipping // GUESS
+    // Spray and splash particle pools (Reply 4)
+    splash: {
+      bowSlamPool: { Low: 220, Medium: 520, High: 1050 },     // max bow slam/mist particles // GUESS
+      sideSplashPool: { Low: 140, Medium: 340, High: 700 },   // max hull-side splash particles // GUESS
+      sternSplashPool: { Low: 80, Medium: 200, High: 420 },   // max transom/stern roller splash particles // GUESS
+      spindriftPool: { Low: 180, Medium: 450, High: 950 },    // max Bft 8+ spindrift particles // GUESS
+      sideStations: 12,                                       // waterline check points per hull side
+      bowRiseThresholdMs: 1.6,                                // m/s, bow slam trigger (matches spray.js)
+      bowMaxGapToDeck: 3.5,                                   // m, crest proximity to forecastle deck
+      sideRiseThresholdMs: 1.1,                               // m/s, hull-side wave rise trigger // GUESS
+      sternDeckHeight: 2.0,                                   // m, cargo deck height at transom
+      sternTriggerHs: 2.4,                                    // m, rough/storm transom splash onset // GUESS
+      spindriftMinWindMs: 17.0,                               // m/s, Bft 8+ spindrift onset
+      spindriftMaxCameraDist: 300.0,                          // m, camera-relative spindrift cap
+      gravity: 9.81,                                          // m/s^2, downward acceleration
+      windDrag: 0.45,                                         // 1/s, downwind acceleration coupling // GUESS
+      dayColor: 0xeef6fa,                                     // day droplet tint
+      nightColor: 0x3b4854,                                   // night droplet tint (no glow) // GUESS
+    },
     quality: {
       Low: {
         rings: [                    // Claude: each step must divide the next one (no cracks)

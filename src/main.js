@@ -63,7 +63,7 @@ import { createVisitorScreen } from './ui/visitor/visitorScreen.js';
 import { createDisturbance } from './sim/disturbance.js';
 import { createAtmosphere } from './scene/atmosphere.js';
 import { createRain } from './scene/rain.js';
-import { createSpray } from './scene/spray.js';
+import { createSplash } from './scene/ocean/splash.js';   // ocean Reply 4: replaces scene/spray.js (kept on disk)
 import { createDeckWater } from './scene/deckWater.js';
 import { createLightning } from './scene/lightning.js';
 import { createShipLights } from './scene/shipLights.js';
@@ -363,7 +363,7 @@ let fps = 60;
 // ---------- Level 12: graphics effects, quality, settings ----------
 const atmosphere = createAtmosphere({ scene, renderer, skyParts, sea, underwater, env });
 const rain = createRain(scene);
-const spray = createSpray(scene, vesselMesh);
+const spray = createSplash(scene, sea);              // bow slam, hull side and stern splash, spindrift
 const shipLights = createShipLights(vesselMesh);
 const platformLights = createPlatformLights(platform);
 const deckWater = createDeckWater(vesselMesh);      // wet deck, rain splashes, green water
@@ -383,6 +383,7 @@ function dpAlertStatus() {
   return degraded ? 'yellow' : 'green';
 }
 
+let lastSprayDark = -1;
 function updateGraphics(dt) {
   const ws = env.settings;
   const toward = (ws.windFromDeg + 180) * Math.PI / 180, wv = ws.windKn * 0.5144;
@@ -390,7 +391,17 @@ function updateGraphics(dt) {
   atmosphere.update(dt);
   lightning.update(dt, cams.camera, ws.waveHs, underwater.isUnderwater());   // after atmosphere: adds the flash on top
   rain.update(dt, cams.camera, ws.waveHs, windN, windE, underwater.isUnderwater());
-  spray.update(dt, (x, z) => env.elevation(x, z, simTime), windN, windE);
+  {
+    const hRad = ship.headingDeg * Math.PI / 180;
+    spray.update(dt, {
+      x: vesselMesh.position.x, z: vesselMesh.position.z, headingDeg: ship.headingDeg,
+      heave: env.motion.heave, rollDeg: env.motion.roll, pitchDeg: env.motion.pitch,
+      vx: ship.u * Math.sin(hRad) + ship.v * Math.cos(hRad),
+      vz: -(ship.u * Math.cos(hRad) - ship.v * Math.sin(hRad)),
+    }, { fromDeg: ws.windFromDeg, speedMs: wv }, { simTime, Hs: ws.waveHs, cameraPos: cams.camera.position });
+    const dk = atmosphere.darkness();
+    if (dk !== lastSprayDark) { lastSprayDark = dk; spray.setDarkness(dk); }   // grey droplets at night, no glow
+  }
   const R = CONFIG.graphics.rain, rainAmount = Math.min(1, Math.max(0, (ws.waveHs - R.startHs) / (R.fullHs - R.startHs)));
   deckWater.update(dt, rainAmount, (x, z) => env.elevation(x, z, simTime));
   // speed through the water (for the navigation lights): ship velocity minus the current
