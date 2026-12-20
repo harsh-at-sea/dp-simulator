@@ -80,13 +80,49 @@ function createImoSignTexture(text, bgHex, fgHex) {
   ctx.lineWidth = 6;
   ctx.strokeRect(6, 6, 244, 84);
   ctx.fillStyle = fgHex;
-  ctx.font = 'bold 28px sans-serif';
+  // Claude fix: shrink the font until the text fits inside the border
+  // ("FAST RESCUE CRAFT" was cut off at both ends).
+  let fontPx = 28;
+  ctx.font = `bold ${fontPx}px sans-serif`;
+  while (ctx.measureText(text).width > 228 && fontPx > 10) {
+    fontPx -= 1;
+    ctx.font = `bold ${fontPx}px sans-serif`;
+  }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 128, 48);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createHazardStripeTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 0, 256, 64);
+
+  ctx.fillStyle = '#141619';
+  const stripeW = 24;
+  for (let i = -64; i < 320; i += stripeW * 2) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + stripeW, 0);
+    ctx.lineTo(i + stripeW - 64, 64);
+    ctx.lineTo(i - 64, 64);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
   return tex;
 }
 
@@ -146,6 +182,7 @@ function buildRecessedWindowsAndPortholes(mats, accGlassMat) {
     }
   }
 
+  // Aft bulkhead windows (clear of x = 0 centreline and clear of doors)
   for (const sx of [-3.4, 3.4]) {
     rectPlacements.push({ x: sx, y: 8.85, z: -7.72, rotY: Math.PI, w: 0.84, h: 0.62 });
   }
@@ -253,6 +290,7 @@ function buildSeamsStiffenersCornersAndGutters(mats) {
       gutterParts.push(prepForMerge(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gutterPts), 24, 0.032, 6, false)));
     }
 
+    // Vertical seams stop at y = 10.4
     for (let z = -10.4; z >= -36.8; z -= 2.4) {
       const x = side * (getDeckHalfBeam(z) + 0.022);
       const y0 = getDeckY(z) + HULL_DIMS.foreBulwarkH;
@@ -326,6 +364,7 @@ function buildCableTraysAndPipes(mats) {
     }
   }
 
+  // Junction boxes at 9.25 and 12.05 (clear of door leaf tops < 9.55 and < 12.35)
   for (const [x, y] of [
     [-4.8, 9.25],
     [4.8, 9.25],
@@ -366,6 +405,7 @@ function buildWatertightDoor(mats, accGlassMat, { x, yBottom, z, height, face = 
   port.position.set(0, coamingH + leafH * 0.68, 0.06);
   g.add(port);
 
+  // 3 hinges on left edge + 6 dog handles around perimeter
   for (const hy of [0.22, 0.52, 0.82]) {
     const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.12), mats.darkSteel);
     hinge.position.set(-w * 0.5 - 0.02, coamingH + leafH * hy, 0.08);
@@ -482,6 +522,7 @@ function buildStairTowerSide(side, mats) {
   return g;
 }
 
+// Preserved aft balcony (do not modify)
 // Claude: B-deck aft balcony at y 10.4 joining both stair tops and the C-deck door.
 function buildAftBalcony(mats) {
   const g = new THREE.Group();
@@ -714,7 +755,6 @@ function buildOpenDecksAndTops(superstructureGroup, mats) {
       new THREE.Vector3(side * 6.4, dhY, -6.3)
     );
     addGate(side * 5.6, side * 8.2, dhY, -6.9);
-    // Aft rail along z = -1.5 with opening at x ±0.8..±1.9
     if (side < 0) {
       addSegment(new THREE.Vector3(-6.4, dhY, -1.55), new THREE.Vector3(-1.9, dhY, -1.55));
       addGate(-1.9, -0.8, dhY, -1.55);
@@ -892,7 +932,142 @@ function buildOpenDecksAndTops(superstructureGroup, mats) {
 }
 
 /**
- * Adds Reply 2, Reply 3 (with preserved stair/balcony layout), and Reply 4 open-deck details.
+ * Reply 5: Rescue boat recess hazard stripes, rubber D-fenders, ceiling floodlights,
+ * back-wall hose reel & cabinet, guard chain, stowed boarding ladder, signage,
+ * and 'frcDavitSpot' marker on the recess floor.
+ */
+function buildRescueBoatRecessDetails(superstructureGroup, mats) {
+  const g = new THREE.Group();
+  g.name = 'frcRecessDetails';
+
+  const stbdX = getDeckHalfBeam(-4.8); // GUESS matches deckhouse recess outer face
+  const recessFloorY = 3.2; // GUESS
+  const recessH = 3.0;
+  const recessDepth = 4.5; // GUESS
+  const zAft = -2.5;
+  const zFwd = -8.0;
+  const zMid = (zAft + zFwd) * 0.5;
+
+  // Yellow/black hazard stripes around the recess opening edges
+  const hazardMat = new THREE.MeshStandardMaterial({
+    map: createHazardStripeTexture(),
+    roughness: 0.48,
+    metalness: 0.12,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+
+  const sillStripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 5.55), hazardMat);
+  sillStripe.position.set(stbdX + 0.04, recessFloorY + 0.04, zMid);
+  const headerStripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 5.55), hazardMat);
+  headerStripe.position.set(stbdX + 0.04, recessFloorY + recessH - 0.06, zMid);
+  g.add(sillStripe, headerStripe);
+
+  for (const zPost of [zAft - 0.08, zFwd + 0.08]) {
+    const postStripe = new THREE.Mesh(new THREE.BoxGeometry(0.26, recessH, 0.16), hazardMat);
+    postStripe.position.set(stbdX + 0.04, recessFloorY + recessH * 0.5, zPost);
+    g.add(postStripe);
+  }
+
+  // Black rubber D-fenders along opening sides and sill
+  const fenderParts = [];
+  const sillCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(stbdX + 0.14, recessFloorY + 0.14, zAft),
+    new THREE.Vector3(stbdX + 0.14, recessFloorY + 0.14, zMid),
+    new THREE.Vector3(stbdX + 0.14, recessFloorY + 0.14, zFwd),
+  ]);
+  fenderParts.push(prepForMerge(new THREE.TubeGeometry(sillCurve, 16, 0.11, 10, false)));
+
+  for (const zPost of [zAft, zFwd]) {
+    const vertCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(stbdX + 0.14, recessFloorY + 0.14, zPost),
+      new THREE.Vector3(stbdX + 0.14, recessFloorY + recessH * 0.5, zPost),
+      new THREE.Vector3(stbdX + 0.14, recessFloorY + recessH - 0.12, zPost),
+    ]);
+    fenderParts.push(prepForMerge(new THREE.TubeGeometry(vertCurve, 10, 0.11, 10, false)));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(fenderParts, false), mats.rubber));
+
+  // 2 floodlights in the recess ceiling
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: 0xffd166,
+    emissiveIntensity: 0.5,
+    roughness: 0.3,
+  });
+  for (const zLight of [-3.8, -6.7]) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.34), mats.superstructureWhite);
+    housing.position.set(stbdX - 1.5, recessFloorY + recessH - 0.16, zLight);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.26), lampMat);
+    lens.position.set(stbdX - 1.5, recessFloorY + recessH - 0.28, zLight);
+    g.add(housing, lens);
+  }
+
+  // Hose reel and equipment cabinet on the back wall
+  const backX = stbdX - recessDepth + 0.28;
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.35, 1.25), mats.hullRed);
+  cabinet.position.set(backX, recessFloorY + 0.9, -4.1);
+  const reelDrum = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.38, 0.38, 0.44, 16).rotateX(Math.PI / 2),
+    mats.rescueOrange
+  );
+  reelDrum.position.set(backX + 0.06, recessFloorY + 1.15, -6.3);
+  g.add(cabinet, reelDrum);
+
+  // Removable guard chain across the opening (InstancedMesh links)
+  const linkCount = 24;
+  const linkGeom = new THREE.TorusGeometry(0.065, 0.02, 6, 10);
+  const links = new THREE.InstancedMesh(linkGeom, mats.darkSteel, linkCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < linkCount; i++) {
+    const t = i / (linkCount - 1);
+    const z = zAft + (zFwd - zAft) * t;
+    const sag = Math.sin(t * Math.PI) * 0.22;
+    dummy.position.set(stbdX + 0.16, recessFloorY + 0.95 - sag, z);
+    dummy.rotation.set(0, Math.PI * 0.5, (i % 2) * (Math.PI * 0.5));
+    dummy.updateMatrix();
+    links.setMatrixAt(i, dummy.matrix);
+  }
+  links.instanceMatrix.needsUpdate = true;
+  g.add(links);
+
+  // Stowed boarding ladder on the forward side wall
+  const ladderParts = [];
+  for (const dx of [-0.22, 0.22]) {
+    const rail = new THREE.CylinderGeometry(0.022, 0.022, 2.2, 6);
+    rail.translate(stbdX - 0.8 + dx, recessFloorY + 1.2, zFwd + 0.26);
+    ladderParts.push(prepForMerge(rail));
+  }
+  for (let r = 0; r < 7; r++) {
+    const rung = new THREE.CylinderGeometry(0.016, 0.016, 0.44, 6);
+    rung.rotateZ(Math.PI / 2);
+    rung.translate(stbdX - 0.8, recessFloorY + 0.35 + r * 0.28, zFwd + 0.26);
+    ladderParts.push(prepForMerge(rung));
+  }
+  g.add(new THREE.Mesh(mergeGeometries(ladderParts, false), mats.safetyYellow));
+
+  // Signage: "FAST RESCUE CRAFT"
+  const frcTex = createImoSignTexture('FAST RESCUE CRAFT', '#141619', '#eab308');
+  const frcSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 0.46),
+    new THREE.MeshStandardMaterial({ map: frcTex, roughness: 0.4 })
+  );
+  frcSign.position.set(stbdX + 0.18, recessFloorY + recessH + 0.24, zMid);
+  frcSign.rotation.y = Math.PI * 0.5;
+  g.add(frcSign);
+
+  // Empty marker 'frcDavitSpot' on the recess floor beside the opening
+  const frcDavitSpot = new THREE.Object3D();
+  frcDavitSpot.name = 'frcDavitSpot';
+  frcDavitSpot.position.set(stbdX - 0.75, recessFloorY, zFwd + 0.85);
+  superstructureGroup.add(frcDavitSpot);
+
+  return g;
+}
+
+/**
+ * Adds Reply 2, Reply 3 (with preserved stair/balcony layout), Reply 4 open-deck details,
+ * and Reply 5 rescue-boat recess details.
  */
 export function addAccommodationDetails(superstructureGroup) {
   const mats = createShipMaterials();
@@ -916,6 +1091,7 @@ export function addAccommodationDetails(superstructureGroup) {
   details.add(buildLifebuoysFireAndLights(superstructureGroup, mats));
   details.add(buildVentsAndCondensers(mats));
   details.add(buildOpenDecksAndTops(superstructureGroup, mats));
+  details.add(buildRescueBoatRecessDetails(superstructureGroup, mats));
 
   superstructureGroup.add(details);
   return details;

@@ -176,9 +176,11 @@ function buildDeckhouse(mats, accWindowGlassMat) {
   aftCap.castShadow = true;
   group.add(aftCap);
 
+  // Claude fix: the wall above the recess opening was white and set 0.45 m inside the
+  // ship's side, so it looked like a hole. Now red and flush with the side wall.
   const upperBand = new THREE.Mesh(
-    new THREE.BoxGeometry(portHalfB * 1.9, topDeckY - (recessFloorY + recessH), 5.5),
-    mats.superstructureWhite
+    new THREE.BoxGeometry(portHalfB * 2, topDeckY - (recessFloorY + recessH), 5.5),
+    mats.hullRed
   );
   upperBand.position.set(
     0,
