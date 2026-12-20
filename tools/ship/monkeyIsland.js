@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createShipMaterials } from './materials.js';
+import { buildMastTower } from './mastTower.js';
 
 function prepForMerge(geom) {
   const g = geom.index ? geom.toNonIndexed() : geom.clone();
@@ -873,8 +874,9 @@ function buildRoofFittingsAndClearances(mats) {
   for (const [wx, wy, wz, len] of [
     [-7.4, roofY, -8.6, 7.2],
     [7.4, roofY, -8.6, 7.2],
-    [-1.8, 19.54, -20.2, 3.6],
-    [1.8, 19.54, -20.2, 3.6],
+    // Claude: moved aft to z -19.3 so they clear the new lower mast platform (z -25..-19.8)
+    [-1.8, 19.54, -19.3, 3.6],
+    [1.8, 19.54, -19.3, 3.6],
   ]) {
     const whip = new THREE.CylinderGeometry(0.012, 0.028, len, 6);
     whip.translate(wx, wy + len * 0.5, wz);
@@ -942,8 +944,9 @@ export function addMonkeyIsland(superstructureGroup) {
     elapsed: 0,
   };
 
-  miGroup.add(buildMastStructure(mats));
-  miGroup.add(buildMastSensorsAndLights(mats));
+  // Claude (20 Dec): the mast is now built in mastTower.js from Harsh's reference picture.
+  // buildMastStructure() / buildMastSensorsAndLights() below are the older version, no longer used.
+  miGroup.add(buildMastTower(mats));
   miGroup.add(buildRoofFittingsAndClearances(mats));
 
   miGroup.traverse((obj) => {
