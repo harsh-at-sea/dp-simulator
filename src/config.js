@@ -671,6 +671,29 @@ export const CONFIG = {
     },
   },
 
+  // ---------- Gas flare flame on the platform (src/scene/flareFlame.js), visual only ----------
+  flare: {
+    flameParticles: 700,      // glowing puffs alive at once
+    flameRate: 420,           // puffs per second out of the burner (at normal flow)
+    flameLife: 1.1,           // s, how long a puff burns (x 0.6 .. 1.2)
+    exitSpeed: 11,            // m/s, gas speed out of the burner tip // GUESS
+    burnerRadius: 0.5,        // m, burner tip radius
+    buoyancy: 4,              // m/s2, hot gas rising
+    drag: 1.4,                // 1/s, the jet slows down in the air
+    windGrip: 3.5,            // 1/s, how fast the wind bends the flame over
+    turbulence: 9,            // m/s2, random sideways shake (flicker)
+    flameStartSize: 1.2,      // m, puff size at the burner
+    flameEndSize: 4.2,        // m, puff size when it dies
+    flameHeight: 10,          // m, rough flame length (used for the glow and smoke start) // GUESS
+    smokeParticles: 260,
+    smokeChance: 0.035,       // share of dying puffs that leave smoke (clean gas flare = little smoke)
+    smokeLife: 6,             // s
+    smokeStartSize: 3,        // m
+    smokeEndSize: 14,         // m
+    smokeOpacity: 0.14,
+    glowSize: 30,             // m, glow round the flame (x 1.8 at night)
+  },
+
   // ---------- Fog ----------
   fog: {
     colour: 0xaebfcc,         // hazy grey-blue at the horizon

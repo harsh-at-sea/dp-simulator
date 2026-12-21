@@ -36,6 +36,20 @@ export const oceanVertexShader = /* glsl */ `
   uniform float uChopDx[${MAX_CHOP}];
   uniform float uChopDz[${MAX_CHOP}];
   uniform int   uChopCount;
+  uniform vec4  uRingHalf;     // Claude: half-size of each LOD ring (m) ...
+  uniform vec4  uRingStep;     // ... and its grid spacing (m), from oceanGeometry.js
+  uniform vec2  uRingCentre;   // where the rings are centred (snapped)
+
+  // Grid spacing at this point, blended smoothly between rings so nothing jumps at a ring edge
+  float gridStep(vec2 p) {
+    vec2 r = abs(p - uRingCentre);
+    float h = max(r.x, r.y);                    // rings are squares
+    float s = uRingStep.x;
+    s = mix(s, uRingStep.y, smoothstep(uRingHalf.x * 0.6, uRingHalf.x, h));
+    s = mix(s, uRingStep.z, smoothstep(uRingHalf.y * 0.6, uRingHalf.y, h));
+    s = mix(s, uRingStep.w, smoothstep(uRingHalf.z * 0.6, uRingHalf.z, h));
+    return s;
+  }
 
   uniform float uTime;
   uniform vec2  uWaveCentre;
@@ -82,11 +96,16 @@ export const oceanVertexShader = /* glsl */ `
         dPdz += vec3(-d.x * d.y * qka * c, -d.y * ka * s, -d.y * d.y * qka * c);
       }
 
+      float gStep = gridStep(p);
       for (int i = 0; i < ${MAX_CHOP}; i++) {
         if (i >= uChopCount) break;
-        float a = uChopA[i];
-        if (a <= 0.0) continue;
         float k = uChopK[i];
+        // Claude: a wave shorter than ~4 grid steps cannot be drawn by the mesh (it only makes
+        // random dark/light shading, which showed as a dark square round the ship). Fade it out
+        // smoothly; the ripple normal maps carry that fine detail instead.
+        float lambda = 6.2831853 / max(k, 1e-4);
+        float a = uChopA[i] * smoothstep(2.5 * gStep, 5.0 * gStep, lambda);
+        if (a <= 0.0) continue;
         vec2 d = vec2(uChopDx[i], uChopDz[i]);
         float ph = k * dot(d, p) - uChopW[i] * uTime + uChopP[i];
         float c = cos(ph);

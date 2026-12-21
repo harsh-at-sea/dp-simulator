@@ -228,16 +228,12 @@ export function createFlare(sharedMats) {
   );
   if (pilot) group.add(pilot);
 
-  // Orange slightly transparent flame (MeshBasicMaterial)
-  const flameOuter = new THREE.Mesh(new THREE.ConeGeometry(1.55, 6.2, 14), mats.flameOuter);
-  flameOuter.position.set(tipCenter.x, tipPlatY + 7.2, tipCenter.z + 0.65);
-  flameOuter.rotation.x = 0.24;
-  group.add(flameOuter);
-
-  const flameInner = new THREE.Mesh(new THREE.ConeGeometry(0.82, 3.6, 12), mats.flameInner);
-  flameInner.position.set(tipCenter.x, tipPlatY + 6.0, tipCenter.z + 0.35);
-  flameInner.rotation.x = 0.22;
-  group.add(flameInner);
+  // The flame itself is alive (src/scene/flareFlame.js, Claude 21 Dec 2026):
+  // this marker is the top of the burner where it starts.
+  const flareTip = new THREE.Object3D();
+  flareTip.name = 'flareTip';
+  flareTip.position.set(tipCenter.x, tipPlatY + 4.6, tipCenter.z);
+  group.add(flareTip);
 
   return group;
 }

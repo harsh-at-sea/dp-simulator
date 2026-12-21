@@ -70,6 +70,7 @@ import { createLightning } from './scene/lightning.js';
 import { createShipLights } from './scene/shipLights.js';
 import { createPlatformLights } from './scene/platformLights.js';
 import { mergeStatic } from './utils/mergeStatic.js';
+import { createFlareFlame } from './scene/flareFlame.js';   // living gas flare flame
 import { createGraphics } from './scene/graphics.js';
 import { createSettingsPopup } from './ui/settingsPopup.js';
 import { createStartScreen } from './ui/startScreen.js';
@@ -169,7 +170,8 @@ const events = createEventLog(() => simTime);
 const power = createPower(thrusterModel);
 const failures = createFailures({ model: thrusterModel, power, sensors, log: events });
 const consequence = createConsequence({ model: thrusterModel, power, dp, log: events });
-let screenTimer = 0, screenFeed = null;   // live bridge screens (made after the alarms, below)
+let screenTimer = 0, screenFeed = null;
+const BRIDGE_VIEWS = new Set([1, 6, 9]);   // camera views inside the bridge   // live bridge screens (made after the alarms, below)
 const alarms = createAlarms({
   dp, nav, model: thrusterModel, power, consequence, log: events, getSimTime: () => simTime,
   getRadii: () => (opConsole ? opConsole.radii() : { warn: CONFIG.console.warningRadius, alarm: CONFIG.console.alarmRadius }),
@@ -264,10 +266,13 @@ function frame(now) {
   setpointMarker.update(dp.state, (x, z) => env.elevation(x, z, simTime));
   buoy.position.y = env.elevation(buoy.position.x, buoy.position.z, simTime);   // buoy rides the waves
   skyParts.setShadowCentre(vesselMesh.position);   // shadows follow the ship
-  // Live bridge screens: refresh 4 times a second, only when the camera is near the ship
+  // Live bridge screens: refresh 4 times a second, only in the views from inside the bridge
+  // (Bridge, Aft DP, DP screens): from outside they cannot be read, and each refresh
+  // sends 9 pictures to the graphics card, which showed as a small stutter.
   screenTimer += frameTime;
-  if (screenFeed && screenTimer >= 0.25 && cams.camera.position.distanceTo(vesselMesh.position) < 120) {
-    vesselMesh.userData.screens.update(screenTimer, screenFeed.refresh(screenTimer));
+  if (screenFeed && screenTimer >= 0.25) {
+    const state = screenFeed.refresh(screenTimer);            // keeps the footprint history going
+    if (BRIDGE_VIEWS.has(cams.getView())) vesselMesh.userData.screens.update(screenTimer, state);
     screenTimer = 0;
   }
   cams.update(ship, frameTime);
@@ -380,6 +385,7 @@ const platformLights = createPlatformLights(platform);
 // Speed-up: the platform never moves, so its ~1,000 parts are joined into one mesh per material
 // (after the platform lights, which look at the separate parts to place the red obstruction lights)
 mergeStatic(platform, { name: 'platformStatic', isDynamic: (o) => o.isPoints || o.isLight });
+const flareFlame = createFlareFlame(scene, platform.getObjectByName('flareTip'));
 const deckWater = createDeckWater(vesselMesh);      // wet deck, rain splashes, green water
 const lightning = createLightning(scene, skyParts, renderer, sea);
 cams.attachShip(vesselMesh);                         // so on-board views can roll with the ship
@@ -403,6 +409,7 @@ function updateGraphics(dt) {
   const toward = (ws.windFromDeg + 180) * Math.PI / 180, wv = ws.windKn * 0.5144;
   const windN = wv * Math.cos(toward), windE = wv * Math.sin(toward);
   atmosphere.update(dt);
+  flareFlame.update(dt, cams.camera, { windFromDeg: ws.windFromDeg, windMs: wv, darkness: atmosphere.darkness(), rendererHeight: renderer.domElement.height });
   lightning.update(dt, cams.camera, ws.waveHs, underwater.isUnderwater());   // after atmosphere: adds the flash on top
   rain.update(dt, cams.camera, ws.waveHs, windN, windE, underwater.isUnderwater());
   {
@@ -471,7 +478,7 @@ const startScreen = createStartScreen({
 
 // Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
 window.sim = {
-  sea, renderer,                                      // renderer.info shows draw calls and triangles
+  sea, renderer, cams,                                    // renderer.info shows draw calls and triangles
   ship, physics, setSun: skyParts.setSun, setView: cams.setView, scene, vessel: vesselMesh, getSimTime: () => simTime,
   thrusterModel, allocator,                            // e.g. sim.thrusterModel.byName.bowTunnel1.available = false
   env,                                                 // e.g. sim.env.applyPreset('Rough')

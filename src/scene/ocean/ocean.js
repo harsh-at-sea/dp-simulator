@@ -132,6 +132,19 @@ export function createSea(scene) {
   let qualityName = CONFIG.graphics.quality in O.quality ? CONFIG.graphics.quality : 'High';
   let lod = buildOceanLodRings(O.quality[qualityName].rings, O.outerRadius, material);
 
+  // Claude: tell the shader the ring sizes so it can fade waves the grid cannot draw
+  uniforms.uRingHalf = { value: new THREE.Vector4() };
+  uniforms.uRingStep = { value: new THREE.Vector4() };
+  uniforms.uRingCentre = { value: new THREE.Vector2() };
+  function setRingUniforms() {
+    const e = lod.extents, last = e[e.length - 1];
+    const get = (i) => e[Math.min(i, e.length - 1)];
+    uniforms.uRingHalf.value.set(get(0).half, get(1).half, get(2).half, 1e6);
+    uniforms.uRingStep.value.set(get(0).step, get(1).step, get(2).step, i3(e, last));
+  }
+  const i3 = (e, last) => (e.length > 3 ? e[3].step : last.step);
+  setRingUniforms();
+
   const water = new THREE.Mesh(new THREE.BufferGeometry(), material);
   water.name = 'oceanRoot';
   water.frustumCulled = false;
@@ -167,6 +180,7 @@ export function createSea(scene) {
     lod.dispose();
     lod = buildOceanLodRings(q.rings, O.outerRadius, material);
     water.add(lod.group);
+    setRingUniforms();
 
     uniforms.uDetailLayers.value = q.detailLayers;
     uniforms.uFoamDetailScale.value = q.foamDetailScale ?? 1.0;
@@ -304,6 +318,7 @@ export function createSea(scene) {
 
     hullWater.update(dt, shipPose, simTime);
     lod.snapTo(centreX, centreZ);
+    uniforms.uRingCentre.value.set(lod.group.position.x, lod.group.position.z);
     setSeaState(Hs);
   }
 

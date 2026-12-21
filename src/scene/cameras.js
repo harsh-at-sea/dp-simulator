@@ -184,7 +184,7 @@ export function createCameraRig(domElement) {
   }
 
   return {
-    camera, update, resize, setView, getView: () => view, getViewName: () => VIEW_NAMES[view],
+    camera, controls, update, resize, setView, getView: () => view, getViewName: () => VIEW_NAMES[view],
     setSmooth: (on) => { smooth = on; if (!on && move < 1) { move = 1; camera.position.copy(finalPos); camera.quaternion.copy(finalQuat); } },
     setAutoRotate, attachShip,
     setRollWithShip: (on) => { rollWithShip = on; if (!on) camera.up.set(0, 1, 0); },

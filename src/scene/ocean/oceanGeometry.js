@@ -108,6 +108,7 @@ export function buildOceanLodRings(ringSpecs, outerRadius, material) {
   const group = new THREE.Group();
   group.name = 'oceanLodRings';
   const rings = [];
+  const extents = [];                                    // [{ half, step }] for the shader's chop fade
   let vertexCount = 0;
   const steps = ringSpecs.map((r) => r.step);
   const edgeStep = steps[steps.length - 1] * 4;          // spacing where the last ring meets the horizon
@@ -125,6 +126,7 @@ export function buildOceanLodRings(ringSpecs, outerRadius, material) {
     group.add(mesh);
     rings.push(mesh);
     vertexCount += geom.attributes.position.count;
+    extents.push({ half: hOut, step });
     hIn = hOut;
   }
   const hz = new THREE.Mesh(buildHorizon(hIn, edgeStep, roundUp(outerRadius, snapStep)), material);
@@ -138,5 +140,5 @@ export function buildOceanLodRings(ringSpecs, outerRadius, material) {
     group.position.set(Math.round(x / snapStep) * snapStep, 0, Math.round(z / snapStep) * snapStep);
   }
   function dispose() { for (const m of rings) m.geometry.dispose(); }
-  return { group, rings, vertexCount, snapTo, dispose };
+  return { group, rings, extents, snapStep, vertexCount, snapTo, dispose };
 }
