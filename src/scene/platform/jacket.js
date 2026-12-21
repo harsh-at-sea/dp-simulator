@@ -67,10 +67,22 @@ export function createJacket(sharedMats) {
 
     const sLowY = Math.max(low.y, -2.5);
     const sHighY = Math.min(high.y, 3.5);
-    if (sHighY > sLowY) {
-      const sMat = includeSplash ? mats.splashZone : mats.marineGrowth;
-      const m = makeCylinderBetween(pointAtY(sLowY), pointAtY(sHighY), r * (includeSplash ? 1.015 : 1.0), r * (includeSplash ? 1.015 : 1.0), sMat, segs);
+    if (sHighY > sLowY && includeSplash) {
+      const m = makeCylinderBetween(pointAtY(sLowY), pointAtY(sHighY), r * 1.015, r * 1.015, mats.splashZone, segs);
       if (m) group.add(m);
+    } else if (sHighY > sLowY) {
+      // Claude (21 Dec): braces were dark marine growth all the way up to +3.5 m, so the part
+      // ABOVE the water looked like black shadows between the legs. Marine growth only grows
+      // under water: dark below the wave troughs (-0.6 m), yellow paint above.
+      const cut = Math.min(Math.max(-0.6, sLowY), sHighY);
+      if (cut > sLowY) {
+        const m = makeCylinderBetween(pointAtY(sLowY), pointAtY(cut), r, r, mats.marineGrowth, segs);
+        if (m) group.add(m);
+      }
+      if (sHighY > cut) {
+        const m = makeCylinderBetween(pointAtY(cut), pointAtY(sHighY), r, r, mats.jacketYellow, segs);
+        if (m) group.add(m);
+      }
     }
 
     if (high.y > 3.5) {

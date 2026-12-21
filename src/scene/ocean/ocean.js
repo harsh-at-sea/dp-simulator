@@ -267,6 +267,8 @@ export function createSea(scene) {
   }
 
   const clipPlane = new THREE.Plane();
+  const _n = new THREE.Vector3(), _p = new THREE.Vector3(), _clip = new THREE.Vector4(), _q = new THREE.Vector4();
+  const CLIP_DEPTH = 0.3;   // m below calm sea level where the reflection stops (waves move the surface a little)
   const qCam = new THREE.Quaternion();
   const lookAtPos = new THREE.Vector3();
   const viewVec = new THREE.Vector3();
@@ -284,6 +286,25 @@ export function createSea(scene) {
     reflectCamera.lookAt(targetVec);
     reflectCamera.updateMatrixWorld();
     reflectCamera.updateProjectionMatrix();
+
+    // Claude (21 Dec): cut away everything BELOW the water in the reflection picture.
+    // Without this, the underwater jacket legs, seabed etc. were mirrored up above the
+    // sea and showed as black shadows when the camera was low. Same trick as Three.js
+    // Reflector: tilt the reflection camera's near plane so it lies on the water surface.
+    mirrorPlane.setFromNormalAndCoplanarPoint(_n.set(0, 1, 0), _p.set(0, -CLIP_DEPTH, 0));
+    mirrorPlane.applyMatrix4(reflectCamera.matrixWorldInverse);
+    _clip.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
+    const e = reflectCamera.projectionMatrix.elements;
+    _q.x = (Math.sign(_clip.x) + e[8]) / e[0];
+    _q.y = (Math.sign(_clip.y) + e[9]) / e[5];
+    _q.z = -1.0;
+    _q.w = (1.0 + e[10]) / e[14];
+    _clip.multiplyScalar(2.0 / _clip.dot(_q));
+    e[2] = _clip.x;
+    e[6] = _clip.y;
+    e[10] = _clip.z + 1.0;
+    e[14] = _clip.w;
+    reflectCamera.projectionMatrixInverse.copy(reflectCamera.projectionMatrix).invert();
 
     textureMatrix.set(
       0.5, 0.0, 0.0, 0.5,
