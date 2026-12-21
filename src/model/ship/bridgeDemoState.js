@@ -19,7 +19,7 @@ export function createDemoBridgeState() {
     ],
     wind: { fromDeg: 20, speedKn: 22 }, current: { toDeg: 200, speedKn: 0.8 }, waves: { hs: 2.1, fromDeg: 30 },
     loadPercent: 0, alarms: [], platform: { north: 180, east: 60 }, speedKn: 0,
-    gyros: [45, 45, 45], dgps: [true, true], fanbeamOk: true, tautWireOk: false,
+    gyros: [45, 45, 45], dgps: [true, true], fanbeamOk: true, cyscanOk: true, hprOk: true,
   };
   let fp = 0;
   st.step = (dt) => {

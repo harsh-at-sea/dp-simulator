@@ -11,14 +11,17 @@
 //   DGPS 1 drifts            its position slowly walks away (should be voted out)
 //   Gyro 2 freezes           it repeats the same heading (should be voted out)
 //   Wind sensor 1 reads 0    a dead anemometer (the pair disagrees)
-//   All references lost      DGPS 1 + 2, Fanbeam and taut wire give nothing
+//   All references lost      DGPS 1 + 2, Fanbeam, CyScan and HPR give nothing
+//   Satellite outage         both DGPS lost at once (one cause: GNSS / correction signal)
+//   Bad visibility           both lasers (Fanbeam + CyScan) lost: fog, heavy rain, something in the way
+//   HPR lost                 the acoustic reference stops (thruster noise / air under the hull)
 //   Drive-off                port azimuth stuck at full thrust at its present angle
 //   Reset all                everything back to normal
 // =============================================================
 
 export function createFailures({ model, power, sensors, log }) {
   const active = {};                       // drill name -> true while it is on
-  const REFS = ['dgps1', 'dgps2', 'fanbeam', 'tautwire'];
+  const REFS = ['dgps1', 'dgps2', 'fanbeam', 'cyscan', 'hpr'];
 
   const set = (key, on, text) => {
     if (!!active[key] === on) return;
@@ -51,6 +54,16 @@ export function createFailures({ model, power, sensors, log }) {
     for (const n of REFS) sensors.setFault(n, on ? 'off' : 'ok');
     set('allRefsLost', on, 'All position references lost');
   }
+  function gnssOutage(on) {
+    for (const n of ['dgps1', 'dgps2']) sensors.setFault(n, on ? 'off' : 'ok');
+    set('gnssOutage', on, 'Satellite outage: DGPS 1 and DGPS 2 lost');
+  }
+  function laserVisibility(on) {
+    for (const n of ['fanbeam', 'cyscan']) sensors.setFault(n, on ? 'off' : 'ok');
+    set('laserVisibility', on, 'Bad visibility: Fanbeam and CyScan lost');
+  }
+  const hprLost = (on) => sensorFault('hprLost', 'hpr', 'off', on, 'HPR lost (acoustic noise)');
+  const cyscanDrift = (on) => sensorFault('cyscanDrift', 'cyscan', 'drift', on, 'CyScan drifting (wrong target)');
   function driveOff(on) {
     const t = model.byName.sternAzimuthPort;
     t.stuck = on ? { angle: t.angle } : null;
@@ -65,5 +78,5 @@ export function createFailures({ model, power, sensors, log }) {
     log.add('DRILL', 'RESET ALL: thrusters, power and sensors back to normal');
   }
 
-  return { active, tripThruster, blackout, tripGenerator, dgps1Drift, gyro2Freeze, wind1Zero, allRefsLost, driveOff, resetAll };
+  return { active, tripThruster, blackout, tripGenerator, dgps1Drift, gyro2Freeze, wind1Zero, allRefsLost, gnssOutage, laserVisibility, hprLost, cyscanDrift, driveOff, resetAll };
 }

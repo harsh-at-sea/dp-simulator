@@ -14,7 +14,7 @@
 import { CONFIG } from '../../config.js';
 
 const SHIP = [[40, 0], [33, 6.5], [25, 9], [-40, 9], [-40, -9], [25, -9], [33, -6.5]];   // ship outline, m (x fwd, y stbd)
-const REF_TAG = { dgps1: 'D1', dgps2: 'D2', fanbeam: 'FB', tautwire: 'TW' };
+const REF_TAG = { dgps1: 'D1', dgps2: 'D2', fanbeam: 'FB', cyscan: 'CY', hpr: 'HP' };
 
 export function createPositionPage(container, { dp, nav, runTest }) {
   const C = CONFIG.console, DC = CONFIG.dpController;

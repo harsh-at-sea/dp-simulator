@@ -7,7 +7,12 @@
 //      DGPS      antenna position  - lever arm turned by heading, roll, pitch
 //      Fanbeam   reflector position - range in the direction (heading + bearing)
 //                                   - lever arm of the Fanbeam unit
-//      Taut wire landing point + measured wire offset - lever arm of the head
+//      CyScan    the same as the Fanbeam, with its own prism target
+//      HPR       transponder position (known) - the measured vector from the
+//                transducer to the transponder, turned from ship axes to
+//                North / East / Down with heading, roll and pitch
+//                - lever arm of the transducer
+//    (Taut wire removed 21 Dec 2026: replaced by CyScan and HPR.)
 //    Without the MRU (roll/pitch) a mast-top antenna swings metres sideways
 //    as the ship rolls; with it, that swing is taken out.
 // 2. CHECK each one:
@@ -28,7 +33,7 @@
 // =============================================================
 
 import { CONFIG } from '../config.js';
-import { leverToNE } from './geometry.js';
+import { leverToNE, bodyToNED } from './geometry.js';
 import { DEG2RAD } from '../utils/units.js';
 
 const R = CONFIG.references;
@@ -40,42 +45,44 @@ const NOMINAL = {
   dgps1: Math.hypot(SM.dgps.noise, SM.dgps.wander),
   dgps2: Math.hypot(SM.dgps.noise, SM.dgps.wander),
   fanbeam: Math.max(0.25, SM.fanbeam.rangeNoise),
-  tautwire: SM.tautWire.noise,
+  cyscan: Math.max(0.15, SM.cyscan.rangeNoise),
+  hpr: Math.max(SM.hpr.minNoise, SM.hpr.noiseFraction * CONFIG.environment.waterDepth) * 1.5,
 };
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 export function createReferences(sensors) {
-  const names = ['dgps1', 'dgps2', 'fanbeam', 'tautwire'];
+  const names = ['dgps1', 'dgps2', 'fanbeam', 'cyscan', 'hpr'];
   const refs = Object.fromEntries(names.map((n) => [n, {
     name: n, label: sensors.byName[n].label,
     lastTime: -1, pos: null, fresh: false,
     status: 'NO DATA', accepted: false, weight: 0, enabled: true,   // enabled: operator can switch a reference off
     variance: NOMINAL[n] ** 2, frozenKey: '', frozenSince: 0, jumpUntil: -1,
   }]));
-  let tautAnchorEst = null;      // where the DP thinks the taut wire weight landed
 
   // Position of the ship's centre from one reading. heading/roll/pitch = voted values.
   function convert(name, rd, heading, roll, pitch, estimate) {
+    const roll0 = roll, pitch0 = pitch;
     const lever = (l) => leverToNE(l, heading, R.useMruCorrection ? roll : 0, R.useMruCorrection ? pitch : 0);
     if (name.startsWith('dgps')) {
       const o = lever(SEN[name]);
       return { north: rd.north - o.north, east: rd.east - o.east };
     }
-    if (name === 'fanbeam') {
-      const b = (heading + rd.relBearingDeg) * DEG2RAD;                 // true bearing to the reflector
-      const u = { north: sensors.reflector.north - rd.range * Math.cos(b), east: sensors.reflector.east - rd.range * Math.sin(b) };
-      const o = lever(SEN.fanbeam);
+    if (name === 'fanbeam' || name === 'cyscan') {
+      const target = name === 'fanbeam' ? sensors.reflector : sensors.cyscanTarget;
+      const b = (heading + rd.relBearingDeg) * DEG2RAD;                 // true bearing to the target
+      const u = { north: target.north - rd.range * Math.cos(b), east: target.east - rd.range * Math.sin(b) };
+      const o = lever(SEN[name]);
       return { north: u.north - o.north, east: u.east - o.east };
     }
-    if (name === 'tautwire') {
-      const o = lever(sensors.tautWire.lever);
-      if (!tautAnchorEst) {
-        if (!estimate) return null;
-        // Landing point = where the DP estimated the wire head to be, minus the first measured offset
-        tautAnchorEst = { north: estimate.north + o.north - rd.offN, east: estimate.east + o.east - rd.offE };
-      }
-      return { north: tautAnchorEst.north + rd.offN - o.north, east: tautAnchorEst.east + rd.offE - o.east };
+    if (name === 'hpr') {
+      // The vector was measured in ship axes: turn it to North / East with heading, roll, pitch.
+      // Without the MRU, 1 degree of roll at 100 m depth = 1.7 m error.
+      const roll = R.useMruCorrection ? roll0 : 0, pitch = R.useMruCorrection ? pitch0 : 0;
+      const v = bodyToNED({ x: rd.bx, y: rd.by, z: rd.bz }, heading, roll, pitch);
+      const tr = sensors.transponder;
+      const o = lever(SEN.hpr);
+      return { north: tr.north - v.north - o.north, east: tr.east - v.east - o.east };
     }
     return null;
   }
@@ -89,9 +96,8 @@ export function createReferences(sensors) {
       const r = refs[n], s = sensors.byName[n];
       r.accepted = false;
       r.fresh = false;
-      if (n === 'tautwire' && !s.reading) tautAnchorEst = null;            // weight lifted: forget the landing point
       if (!r.enabled) { r.status = 'DISABLED'; r.pos = null; r.lastTime = -1; continue; }   // switched off by the DPO
-      if (!s.reading || heading === null) { r.status = n === 'tautwire' ? 'STOWED' : 'NO DATA'; r.pos = null; continue; }
+      if (!s.reading || heading === null) { r.status = 'NO DATA'; r.pos = null; continue; }
 
       // Frozen: identical reading for too long
       const key = JSON.stringify(s.reading);
@@ -114,7 +120,6 @@ export function createReferences(sensors) {
         r.fresh = true;                      // a NEW reading this cycle (the Kalman filter may use it once)
       }
       if (t < r.jumpUntil) { r.status = 'JUMP'; continue; }
-      if (n === 'tautwire' && Math.hypot(s.reading.offN, s.reading.offE) > SM.tautWire.maxOffset) { r.status = 'OUT OF RANGE'; continue; }
       if (t - r.lastTime > 3) { r.status = 'OLD DATA'; continue; }
       candidates.push(r);
     }

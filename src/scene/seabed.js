@@ -1,6 +1,6 @@
 // =============================================================
 // seabed.js — a flat sandy seabed at the water depth in config.js.
-// The taut wire weight lands on it, and the jacket legs stand on it.
+// The HPR transponder stands on it, and so do the jacket legs.
 // (Only visible in the underwater view; the water fog hides it beyond ~75 m.)
 // =============================================================
 

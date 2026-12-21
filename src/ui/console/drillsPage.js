@@ -23,11 +23,20 @@ export function createDrillsPage(container, { failures, model, power, resetShip 
       <button data-d="wind1Zero">Wind sensor 1 reads zero</button>
       <button data-d="allRefsLost">All position references lost</button>
     </div>
+    <div class="pp-head">POSITION REFERENCE GROUPS</div>
+    <div class="dr-grid">
+      <button data-d="gnssOutage">Satellite outage (both DGPS)</button>
+      <button data-d="laserVisibility">Bad visibility (both lasers)</button>
+      <button data-d="hprLost">HPR lost (acoustic noise)</button>
+      <button data-d="cyscanDrift">CyScan drifts (wrong target)</button>
+    </div>
     <div class="dr-grid"><button data-d="reset" class="dr-reset">RESET ALL DRILLS</button></div>
     <div class="dr-grid"><button data-d="resetShip" class="dr-ship">Put the ship back at the start (DP off)</button></div>
     <div class="dr-hint">What to watch: DGPS 1 is voted out after a few metres of drift (MEDIAN);
       gyro 2 after 4 s (FROZEN); the wind pair disagrees; with no references the DP dead-reckons for 30 s,
-      then POSITION LOST; after a drive-off the DPO must trip the runaway thruster.</div>`;
+      then POSITION LOST; after a drive-off the DPO must trip the runaway thruster.
+      The reference groups show the DP-2 idea: three different principles (satellite, laser, sound),
+      so losing a whole group still leaves two others to check each other.</div>`;
 
   const keyOf = (b) => {
     const d = b.dataset.d, n = b.dataset.n;

@@ -95,7 +95,8 @@ only with `ui.debugKeys: true` in `src/config.js`.
 - 80 m PSV, beam 18 m, draught 6 m, 5,000 t (the 3D hull floats at 6,725 t; `physics.useHullDisplacement` switches).
 - 4 thrusters: bow tunnel 1 and 2 (110 kN each), port and starboard stern azimuths (300 kN each). No retractable azimuth.
 - Power: 4 generators (1,800 kW each, GUESS). Bus A: bow tunnel 1 + port azimuth. Bus B: bow tunnel 2 + starboard azimuth. Bus tie open at start.
-- DP sensors: 2 DGPS, Fanbeam laser, taut wire, 3 gyros, 2 wind sensors, 2 MRUs (radars are 3D parts only).
+- DP position references (5, three different principles): 2 DGPS (satellite), Fanbeam + CyScan (laser), HPR (underwater sound, transponder on the seabed). The taut wire was removed on 21 Dec 2026.
+- Other DP sensors: 3 gyros, 2 wind sensors, 2 MRUs (radars are 3D parts only).
 
 ## How it works (the chain)
 
@@ -157,7 +158,7 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 | `ship/monkeyIsland.js`, `ship/mastTower.js` | Mast, radars, DGPS, wind sensors, Fanbeam, VSAT, navigation lights |
 | `ship/thrusters.js`, `propeller.js` | 2 bow tunnels + 2 azimuth pods with twisted propeller blades |
 | `ship/deckOutfit.js`, `ship/subseaCrane.js`, `ship/rescueBoat.js`, `ship/rescueDavit.js` | Crash rails, deck cargo, 100 t subsea crane, rescue boat and davit |
-| `dpEquipment.js` | Taut wire, gyro / MRU / thruster markers (Level 3) |
+| `dpEquipment.js` | Gyro / MRU / thruster markers (Level 3). CyScan and HPR pole are built in `vessel.js` |
 | Older Level 2/3 files (`hull.js`, `superstructure.js`, `mast.js`, `deckEquipment.js`, `thrusters.js`, `parts.js`, `hullShape.js`) | The first ship; `hullShape.js` and `parts.js` are still used by the taut wire and lights |
 
 ### `src/scene` — the world around the ship
@@ -174,7 +175,7 @@ The DP side never reads the "true" position: only `src/dp/sensors.js` does, to m
 | `propWash.js` | Bubbles and wake behind the thrusters |
 | `graphics.js` | Quality setting and the on/off switch of every effect |
 | `platform.js`, `platform/*.js` | The offshore platform (one file per part) |
-| `buoy.js`, `seabed.js`, `fanbeamTarget.js`, `trail.js`, `weatherArrows.js`, `setpointMarker.js` | Smaller scene parts |
+| `buoy.js`, `seabed.js`, `fanbeamTarget.js`, `refTargets.js` (CyScan target, HPR transponder), `trail.js`, `weatherArrows.js`, `setpointMarker.js` | Smaller scene parts |
 
 ### `src/ui` — screens and controls
 | File | Purpose |

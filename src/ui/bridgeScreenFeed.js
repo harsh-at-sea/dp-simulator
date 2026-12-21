@@ -24,7 +24,7 @@ export function createBridgeScreenFeed({ nav, dp, thrusterModel, env, alarms, co
     footprint: [], refs: [], warnRadius: CONFIG.console.warningRadius, alarmRadius: CONFIG.console.alarmRadius,
     thrusters: [], wind: { fromDeg: 0, speedKn: 0 }, current: { toDeg: 0, speedKn: 0 }, waves: { hs: 0 },
     loadPercent: 0, alarms: [], platform: platformNE, speedKn: 0,
-    gyros: [], dgps: [true, true], fanbeamOk: true, tautWireOk: false,
+    gyros: [], dgps: [true, true], fanbeamOk: true, cyscanOk: true, hprOk: true,
   };
   let footT = 0, prev = null;
 
@@ -49,7 +49,8 @@ export function createBridgeScreenFeed({ nav, dp, thrusterModel, env, alarms, co
     const byName = Object.fromEntries(nav.references.list().map((r) => [r.name, r]));
     st.dgps = ['dgps1', 'dgps2'].map((n) => !byName[n] || !!byName[n].accepted);
     st.fanbeamOk = !byName.fanbeam || !!byName.fanbeam.accepted;
-    st.tautWireOk = !!(byName.tautwire && byName.tautwire.accepted);
+    st.cyscanOk = !byName.cyscan || !!byName.cyscan.accepted;
+    st.hprOk = !byName.hpr || !!byName.hpr.accepted;
 
     // thrusters: actual (rpm % from thrust, angle) and commanded
     let used = 0, max = 0;

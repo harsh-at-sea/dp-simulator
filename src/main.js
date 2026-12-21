@@ -41,6 +41,7 @@ import { createBuoy } from './scene/buoy.js';
 import { createCameraRig } from './scene/cameras.js';
 import { createVessel, updateVesselMesh } from './model/vessel.js';
 import { createFanbeamTarget } from './scene/fanbeamTarget.js';
+import { createCyscanTarget, createHprTransponder } from './scene/refTargets.js';
 import { createSeabed } from './scene/seabed.js';
 import { createPropWash } from './scene/propWash.js';
 import { createTrail } from './scene/trail.js';
@@ -96,8 +97,10 @@ skyParts.onSunChange(sea.setSunDirection);
 
 const platform = createPlatform(scene);
 const buoy = createBuoy(scene);
-createSeabed(scene);                                  // at the water depth (taut wire weight lands here)
+createSeabed(scene);                                  // at the water depth (the HPR transponder stands on it)
 const fanbeamTarget = createFanbeamTarget(scene);   // reflector on the platform
+const cyscanTarget = createCyscanTarget(scene);     // prism target for the CyScan laser
+const hprTransponder = createHprTransponder(scene); // acoustic beacon on the seabed
 const vesselMesh = createVessel(scene);
 const thrusters = vesselMesh.userData.thrusters;    // setThrusterVisual / getThrusterVisual
 const propWash = createPropWash(scene);              // bubbles + surface wake behind running thrusters
@@ -110,7 +113,7 @@ handleResize(renderer, cams.resize);
 
 
 // Labels (key L): every named DP part + thruster position, and the Fanbeam target
-const labels = createLabels(document.getElementById('labels'), [...findLabelled(vesselMesh), fanbeamTarget]);
+const labels = createLabels(document.getElementById('labels'), [...findLabelled(vesselMesh), fanbeamTarget, cyscanTarget, hprTransponder]);
 
 // Thruster machines + thrust allocation (Level 6)
 const thrusterModel = createThrusterModel();
@@ -121,10 +124,9 @@ const env = createEnvironment();
 const weatherPanel = createWeatherPanel(document.getElementById('weatherPanel'), env);
 
 // DP sensors + navigation (Level 8)
-const tautWire3D = vesselMesh.userData.tautWire;
-const sensors = createSensors(tautWire3D.headLever);
+const sensors = createSensors();
 const nav = createNavigation(sensors);
-const sensorPanel = createSensorPanel(document.getElementById('sensorPanel'), sensors, nav, tautWire3D);
+const sensorPanel = createSensorPanel(document.getElementById('sensorPanel'), sensors, nav);
 
 // DP controller + panel (Level 9)
 const dp = createDpController();
@@ -141,13 +143,12 @@ window.addEventListener('keydown', (e) => {
   if (k === 'c') topBar.nextView();                      // next camera view
   if (!CONFIG.ui.debugKeys) return;
   if (k === 'l') labels.toggle();                        // labels on/off
-  if (k === 't') vesselMesh.userData.toggleTautWire();   // lower / raise the taut wire weight
   if (k === 'v') weatherPopup.toggle();                  // weather pop-up
   if (k === 'k') sensorPanel.toggle();                   // sensor debug panel (true vs estimate) on/off
   if (k === 'r') resetAll();                             // put the ship back at the start
 });
 const targetWorld = new THREE.Vector3();
-const anchorWorld = new THREE.Vector3();
+
 
 // ---------- Vessel physics (the "truth": where the ship really is) ----------
 const physics = createVesselPhysics({ hullDisplacementTonnes: vesselMesh.userData.hull.displacementTonnes });
@@ -223,9 +224,17 @@ function physicsStep(dt) {
   sensors.update(dt, {
     ship, motion: env.motion,
     relWindKn: r.relWindKn, relWindFromDeg: r.relWindFromDeg,
-    tautWire: { deployed: tautWire3D.status().deployed },
+    hs: env.settings.waveHs,                                // lasers and HPR get worse in big seas
+    thrustLoad: thrusterLoad(),                             // thruster noise disturbs the HPR
   }, simTime);
   simTime += dt;
+}
+
+// Share of the total thrust in use (0..1): thruster noise is what spoils the HPR's sound pings
+function thrusterLoad() {
+  let used = 0, max = 0;
+  for (const t of thrusterModel.list) { used += Math.abs(t.thrust); max += t.maxThrust; }
+  return max > 0 ? used / max : 0;
 }
 
 // ---------- Main loop ----------
@@ -252,14 +261,11 @@ function frame(now) {
   updateVesselMesh(vesselMesh, ship, env.motion);   // position, heading + heave / roll / pitch
   for (const t of thrusterModel.list) thrusters.setThrusterVisual(t.name, thrusterModel.visualFor(t));   // 3D follows ACTUAL thrust/angle
   vesselMesh.updateMatrixWorld();
-  vesselMesh.userData.update(frameTime, {           // radars, anemometers, Fanbeam aim, taut wire
+  vesselMesh.userData.update(frameTime, {           // radars, anemometers, Fanbeam aim, CyScan spin
     fanbeamTargetWorld: fanbeamTarget.getWorldPosition(targetWorld),
     showBeam: labels.isVisible(),
     windSpeed: env.readout().relWindKn * 0.5144,     // m/s, spins the anemometer cups
   });
-  // Taut wire weight stays where it landed on the seabed
-  const anchor = sensors.tautWire.anchor;
-  tautWire3D.setAnchorWorld(anchor ? anchorWorld.set(anchor.east, -CONFIG.environment.waterDepth + 0.65, -anchor.north) : null);
   propWash.update(frameTime, thrusters.getEmitters(), (x, z) => env.elevation(x, z, simTime));   // bubbles and wake follow the propellers
   trail.update(frameTime, ship, (x, z) => env.elevation(x, z, simTime));
   weatherArrows.update(ship, env);
@@ -359,7 +365,7 @@ function runDpTest(minutes = 5) {
 
 // ---------- Operator console (Level 10): right third of the screen ----------
 opConsole = createConsole(document.getElementById('console'), {
-  dp, nav, sensors, env, model: thrusterModel, tautWire: tautWire3D,
+  dp, nav, sensors, env, model: thrusterModel,
   power, failures, consequence, alarms, events, sound, resetShip: () => resetAll(), runTest: () => {
     const text = runDpTest();
     opConsole.setMode('AUTO');                         // the test leaves the ship on DP

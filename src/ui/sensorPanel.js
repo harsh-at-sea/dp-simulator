@@ -5,7 +5,7 @@
 //   Then every sensor: its reading, its weight, its status
 //        (green = used, red = rejected, grey = not available),
 //        and a test-fault menu (ok / frozen / jump / drift / off).
-//   Taut wire Lower / Raise buttons, and an MRU-correction switch.
+//   An MRU-correction switch. (Taut wire removed 21 Dec 2026: CyScan + HPR instead.)
 // The panel is the only place where truth and estimate meet; the DP
 // itself never sees the truth.
 // =============================================================
@@ -15,16 +15,13 @@ import { angleDiff } from '../dp/geometry.js';
 
 const FAULTS = ['ok', 'frozen', 'jump', 'drift', 'off', 'zero'];   // zero = wind sensor reads 0 kn (Level 11)
 
-export function createSensorPanel(container, sensors, nav, tautWireControls) {
+export function createSensorPanel(container, sensors, nav) {
   container.innerHTML = `
     <div class="sp-title">TRUE vs ESTIMATE (instructor view: the DP itself never sees the TRUE column)</div>
     <table class="sp-truth"><tbody></tbody></table>
     <div class="sp-mode"></div>
     <div class="sp-head">Position references</div>
     <table class="sp-table sp-refs"><tbody></tbody></table>
-    <div class="sp-buttons">
-      <button data-tw="lower">Lower taut wire</button><button data-tw="raise">Raise taut wire</button>
-    </div>
     <div class="sp-head">Gyros <span class="sp-vote" data-v="gyro"></span></div>
     <table class="sp-table sp-gyros"><tbody></tbody></table>
     <div class="sp-head">Wind <span class="sp-vote" data-v="wind"></span> · MRU <span class="sp-vote" data-v="mru"></span></div>
@@ -43,14 +40,12 @@ export function createSensorPanel(container, sensors, nav, tautWireControls) {
     tbody.appendChild(tr);
     return { n, tr, sel, read: tr.querySelector('.sp-read'), w: tr.querySelector('.sp-w'), st: tr.querySelector('.sp-st') };
   });
-  const refRows = rowsFor(container.querySelector('.sp-refs tbody'), ['dgps1', 'dgps2', 'fanbeam', 'tautwire']);
+  const refRows = rowsFor(container.querySelector('.sp-refs tbody'), ['dgps1', 'dgps2', 'fanbeam', 'cyscan', 'hpr']);
   const gyroRows = rowsFor(container.querySelector('.sp-gyros tbody'), ['gyro1', 'gyro2', 'gyro3']);
   const otherRows = rowsFor(container.querySelector('.sp-other tbody'), ['anemo1', 'anemo2', 'mru1', 'mru2']);
   const truthBody = container.querySelector('.sp-truth tbody');
   const modeEl = container.querySelector('.sp-mode');
 
-  container.querySelector('[data-tw="lower"]').addEventListener('click', () => tautWireControls.lower());
-  container.querySelector('[data-tw="raise"]').addEventListener('click', () => tautWireControls.raise());
   const mruBox = container.querySelector('[data-k="mru"]');
   mruBox.checked = CONFIG.references.useMruCorrection;
   mruBox.addEventListener('change', () => { CONFIG.references.useMruCorrection = mruBox.checked; });

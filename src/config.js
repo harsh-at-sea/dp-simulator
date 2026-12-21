@@ -115,6 +115,8 @@ export const CONFIG = {
     anemo1: { x: 21.0, y: -1.7, z: -29.9, label: 'Wind sensor 1' }, // on the mast top, port
     anemo2: { x: 21.0, y:  1.7, z: -29.9, label: 'Wind sensor 2' }, // on the mast top, starboard
     fanbeam: { x: 30.0, y: 0.0, z: -18.25, label: 'Fanbeam laser' }, // on its pedestal at the front of the bridge roof
+    cyscan: { x: 29.6, y: 2.6, z: -17.9, label: 'CyScan laser' },     // spinning laser head, bridge roof front, starboard of the Fanbeam
+    hpr: { x: 10.0, y: 0.0, z: 7.5, label: 'HPR transducer' },        // on its pole lowered 1.5 m below the keel, forward of midships
     gyro1:  { x: 18.5, y: -1.5, z: -11.5, label: 'Gyro 1' },     // in the gyro room under the bridge
     gyro2:  { x: 18.5, y:  0.0, z: -11.5, label: 'Gyro 2' },
     gyro3:  { x: 18.5, y:  1.5, z: -11.5, label: 'Gyro 3' },
@@ -298,7 +300,13 @@ export const CONFIG = {
   sensorModel: {
     dgps: { rateHz: 1, noise: 0.5, wander: 0.8, wanderTime: 60 },      // m white noise + slow wander (m, s)
     fanbeam: { rateHz: 2, rangeNoise: 0.2, bearingNoiseDeg: 0.05, maxRange: 500 },   // laser to the platform reflector
-    tautWire: { rateHz: 2, noise: 0.3, maxOffset: 25 },               // m; works within 25 m of where it landed
+    cyscan: { rateHz: 2, rangeNoise: 0.1, bearingNoiseDeg: 0.03, maxRange: 1500 },  // spinning laser to prism targets (GUESS)
+    // Lasers (Fanbeam, CyScan) see worse in rain, spray and fog: from Hs 3.5 m some readings are lost
+    laserWeather: { noisePerHs: 0.25, dropoutFromHs: 3.5, dropoutPerHs: 0.06, maxDropout: 0.4 },
+    // HPR (hydro-acoustic): sound pulse from a transducer under the hull to a transponder on the seabed.
+    // Accuracy about 0.3 % of the slant range (GUESS, typical SSBL); thruster noise and air bubbles in big waves make it worse.
+    hpr: { rateHz: 1, noiseFraction: 0.003, minNoise: 0.15, thrustNoise: 1.0, seaNoise: 0.1,
+           dropoutAtFullThrust: 0.15, dropoutPerHsAbove3: 0.03 },
     gyro: { rateHz: 10, noiseDeg: 0.1, offsetsDeg: [0.05, -0.08, 0.12] },   // three gyros, small different errors
     wind: { rateHz: 2, speedNoiseKn: 0.4, dirNoiseDeg: 3, offsetsDeg: [1.5, -2.0] },
     mru: { rateHz: 10, noiseDeg: 0.05, offsetsDeg: [0.03, -0.04] },
@@ -324,15 +332,10 @@ export const CONFIG = {
     deadReckoningSeconds: 30, // s, keep estimating without any position reference this long, then POSITION LOST
   },
 
-  // ---------- Taut wire (starboard side, forward end of the cargo deck) ----------
-  tautWire: {
-    x: -28.0,                  // m, davit position along the ship (starboard side, aft: clear of the deckhouse and cargo)
-    outreach: 1.8,             // m, boom tip outside the ship's side
-    boomTipAboveWL: 6.2,       // m, height of the sheave at the boom tip
-    weightDiameter: 0.7,       // m, clump weight (about 0.5 t, GUESS)
-    lowerSpeed: 2.0,           // m/s, winch speed (real winches are slower; faster for the demo)
-    label: 'Taut wire',
-  },
+  // ---------- CyScan prism target and HPR seabed transponder (21 Dec 2026, taut wire removed) ----------
+  cyscanTarget: { northOffset: -25.6, eastOffset: -14.0, up: 16.5 },  // m from the platform centre, south face, west end
+  hprTransponder: { north: -20, east: 30, label: 'HPR transponder' }, // m, on the seabed near the working area (position known
+                                                                       // to the DP after calibration, like a real "box-in")
 
   // ---------- Fanbeam reflector target on the platform ----------
   fanbeamTarget: { northOffset: -25.6, eastOffset: 4.0, up: 16.5 }, // m from the platform centre (on its south face)
@@ -456,7 +459,7 @@ export const CONFIG = {
   // ---------- Sea area ----------
   environment: {
     seaLevel: 0,              // m, height of the calm water surface in the 3D world
-    waterDepth: 100,          // m, depth at the site (GUESS; used by taut wire from Level 3)
+    waterDepth: 100,          // m, depth at the site (GUESS; the HPR transponder sits on the seabed)
   },
 
   // ---------- Weather (Level 7) ----------

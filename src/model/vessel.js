@@ -9,15 +9,17 @@
 //   subseaCrane.js     100 t knuckle-boom crane (port, aft)
 //   rescueBoat.js / rescueDavit.js   fast rescue craft in the starboard recess
 //   bridgeScreens.js   draws the DP / radar / ECDIS pages on the bridge screens
-// The taut wire and the gyro / MRU / thruster markers still come from the
-// Level 3 dpEquipment.js (its own Fanbeam is not used: the new mast has one).
+// The gyro / MRU / thruster markers still come from the Level 3 dpEquipment.js
+// (its own Fanbeam is not used: the new mast has one). The taut wire was
+// removed on 21 Dec 2026; the CyScan laser (bridge roof) and the HPR
+// transducer pole (under the hull) are built here instead.
 //
 // The model's own axes: bow along -z (North when heading = 0), starboard +x,
 // up +y, origin midships at the waterline. The same API as before, so the
 // rest of the simulator did not have to change:
 //   userData.thrusters  setThrusterVisual / getThrusterVisual / getEmitters
 //   userData.update(dt, { fanbeamTargetWorld, showBeam, windSpeed })
-//   userData.toggleCargo / toggleTautWire / tautWire / tautWireStatus
+//   userData.toggleCargo
 //   userData.hull.displacementTonnes / deckMaterial
 //   userData.screens    live bridge screens: update(dt, state)
 //   userData.markers    named points (light positions, cameras) in SHIP axes
@@ -117,6 +119,54 @@ function fanbeamApi(root) {
   };
 }
 
+// ---------- CyScan: a second laser, its head spins all the time ----------
+function createCyscan() {
+  const p = CONFIG.sensors.cyscan;
+  const g = new THREE.Group();
+  g.name = 'cyscan';
+  g.position.set(p.y, -p.z, -p.x);                      // ship axes -> model axes
+  g.userData = { label: p.label, isLabelled: true };
+  const grey = new THREE.MeshStandardMaterial({ color: 0x9aa3a9, metalness: 0.6, roughness: 0.4 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf0f0ec, roughness: 0.5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f23, roughness: 0.25, metalness: 0.3 });
+  const roofY = 16.54 - g.position.y;                     // bridge roof top, in this group's frame
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, -roofY - 0.45, 12), grey);
+  pipe.position.y = (roofY - 0.45) / 2;
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.06, 16), grey);
+  foot.position.y = roofY + 0.03;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.22, 20), white);
+  base.position.y = -0.34;
+  const head = new THREE.Group();
+  head.name = 'cyscanHead';
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.42, 24), white);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.04), dark);   // laser window (turns with the head)
+  win.position.set(0, 0.02, -0.165);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.05, 24), grey);
+  cap.position.y = 0.235;
+  head.add(drum, win, cap);
+  g.add(pipe, foot, base, head);
+  return { group: g, head };
+}
+
+// ---------- HPR: transducer on a pole lowered through the hull ----------
+function createHprPole() {
+  const p = CONFIG.sensors.hpr;
+  const g = new THREE.Group();
+  g.name = 'hpr';
+  g.position.set(p.y, -p.z, -p.x);                      // transducer head position (model axes)
+  g.userData = { label: p.label, isLabelled: true };
+  const steel = new THREE.MeshStandardMaterial({ color: 0x5d646a, metalness: 0.7, roughness: 0.45 });
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xe5b81c, roughness: 0.5 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.0, 16), steel);
+  pole.position.y = 1.6;                                // up into the hull (keel 6 m, head 7.5 m below the waterline)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), yellow);
+  head.rotation.x = Math.PI;                            // dome pointing down
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.16, 16), steel);
+  collar.position.y = 0.1;
+  g.add(pole, head, collar);
+  return g;
+}
+
 // Labels for the "Labels" button (ui/labels.js looks for userData.isLabelled)
 const LABELS = {
   dgps1: 'DGPS 1', dgps2: 'DGPS 2', anemo1: 'Wind sensor 1', anemo2: 'Wind sensor 2', fanbeam: 'Fanbeam laser',
@@ -156,10 +206,14 @@ export function createVessel(scene) {
   const cargo = deck.getObjectByName('deckCargo');
   if (cargo) cargo.visible = CONFIG.deck.cargoVisibleAtStart;
 
-  // Taut wire + gyro / MRU / thruster markers from Level 3 (built in ship axes)
+  // Gyro / MRU / thruster markers from Level 3 (built in ship axes)
   const dp = createDpEquipment();
   dp.group.remove(dp.fanbeam.group);                        // the new mast has its own Fanbeam
   root.add(dp.group);
+  // Position references added on 21 Dec 2026 (taut wire removed)
+  const cyscan = createCyscan();
+  root.add(cyscan.group);
+  root.add(createHprPole());
   const fanbeam = fanbeamApi(sup);
 
   // Labels on the new mast's sensors
@@ -199,7 +253,7 @@ export function createVessel(scene) {
   if (cargo) mergeStatic(cargo, { name: 'deckCargoMerged' });
   const merged = mergeStatic(root, {
     name: 'vesselStatic',
-    isDynamic: (o) => o === thr || o === dp.group || KEEP.has(o.name) || o.name.startsWith('scr'),
+    isDynamic: (o) => o === thr || o === dp.group || o === cyscan.head || KEEP.has(o.name) || o.name.startsWith('scr'),
   });
   const windowMaterials = new Set();
   root.traverse((o) => { if (o.isMesh && o.material && o.material.name === 'accWindowGlass') windowMaterials.add(o.material); });
@@ -214,13 +268,10 @@ export function createVessel(scene) {
     update(dt, { fanbeamTargetWorld, showBeam = false } = {}) {
       monkey?.userData.update?.(dt);                        // radars, anemometer cups and vanes
       thrusters.update(dt);
-      dp.tautWire.update(dt);
+      cyscan.head.rotation.y -= dt * Math.PI * 2;            // CyScan head spins about once a second
       if (fanbeamTargetWorld) fanbeam.aim(fanbeamTargetWorld, showBeam);   // after the mast update (it scans the head)
     },
     toggleCargo: () => { if (cargo) cargo.visible = !cargo.visible; },
-    toggleTautWire: dp.tautWire.toggle,
-    tautWire: dp.tautWire,
-    tautWireStatus: dp.tautWire.status,
     setDavit: (d) => davit.userData.setDeploy?.(d),
   };
 

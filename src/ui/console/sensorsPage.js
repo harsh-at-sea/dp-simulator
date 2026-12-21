@@ -3,18 +3,17 @@
 //   Position references: status, weight %, distance from the estimate, and an
 //     ENABLE / DISABLE button (a DPO takes a reference out when it is being
 //     serviced, or when it is suspect).
-//   Taut wire: Lower / Raise.
+//   (Taut wire removed 21 Dec 2026; references are DGPS 1, 2, Fanbeam, CyScan, HPR.)
 //   Heading, wind and motion sensors: reading and voting status.
 // Green = in use, red = rejected / failed, grey = not available.
 // =============================================================
 
 import { CONFIG } from '../../config.js';
 
-export function createSensorsPage(container, { nav, sensors, tautWire }) {
+export function createSensorsPage(container, { nav, sensors }) {
   container.innerHTML = `
     <div class="pp-head">POSITION REFERENCES</div>
     <table class="sp2-table sp2-refs"><thead><tr><th>Reference</th><th>Status</th><th>Weight</th><th>Δ est.</th><th></th></tr></thead><tbody></tbody></table>
-    <div class="pp-row"><button data-tw="lower">Lower taut wire</button><button data-tw="raise">Raise taut wire</button></div>
     <div class="sp2-est"></div>
     <div class="pp-head">HEADING · WIND · MOTION</div>
     <table class="sp2-table sp2-others"><tbody></tbody></table>
@@ -34,8 +33,6 @@ export function createSensorsPage(container, { nav, sensors, tautWire }) {
     });
     rows[r.name] = { tr, st: tr.querySelector('.sp2-st'), w: tr.querySelector('.sp2-w'), d: tr.querySelector('.sp2-d'), btn };
   }
-  container.querySelector('[data-tw="lower"]').addEventListener('click', () => tautWire.lower());
-  container.querySelector('[data-tw="raise"]').addEventListener('click', () => tautWire.raise());
   const mru = container.querySelector('.sp2-check input');
   mru.checked = CONFIG.references.useMruCorrection;
   mru.addEventListener('change', () => { CONFIG.references.useMruCorrection = mru.checked; });
@@ -51,11 +48,7 @@ export function createSensorsPage(container, { nav, sensors, tautWire }) {
     const est = nav.estimate();
     for (const r of nav.references.list()) {
       const row = rows[r.name];
-      let st = r.status;
-      if (r.name === 'tautwire' && st === 'STOWED') {
-        const s = tautWire.status();
-        st = s.lowering ? 'LOWERING' : s.raising ? 'RAISING' : 'STOWED';
-      }
+      const st = r.status;
       row.st.textContent = st;
       row.st.className = 'sp2-st ' + cls(r.status);
       row.w.textContent = r.accepted ? `${(r.weight * 100).toFixed(0)} %` : '—';

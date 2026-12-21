@@ -182,8 +182,8 @@ function pageEnvironment(c, s) {
     ['Waves Hs', s.waves ? `${fmt(s.waves.hs)} m` : '--'],
     ['Gyro 1/2/3', (s.gyros || []).map((g) => fmt(wrap360(g))).join(' / ') || '--'],
     ['DGPS 1/2', (s.dgps || []).map((ok) => (ok ? 'OK' : 'FAIL')).join(' / ') || '--'],
-    ['Fanbeam', s.fanbeamOk === false ? 'FAIL' : 'OK'],
-    ['Taut wire', s.tautWireOk ? 'OK' : 'STOWED'],
+    ['Laser FB/CY', `${s.fanbeamOk === false ? 'FAIL' : 'OK'} / ${s.cyscanOk === false ? 'FAIL' : 'OK'}`],
+    ['HPR (sound)', s.hprOk === false ? 'FAIL' : 'OK'],
   ];
   c.font = '15px sans-serif';
   rows.forEach(([a, b], i) => {

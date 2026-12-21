@@ -9,7 +9,10 @@
 //
 //   DGPS 1, 2   antenna position (North, East): 1 Hz, noise + slow wander
 //   Fanbeam     range + bearing (relative to the bow) to the reflector on the platform
-//   Taut wire   wire offset from the clump weight on the seabed (from the wire angle)
+//   CyScan      range + bearing to its prism target on the platform (a second laser)
+//   HPR         sound: where the seabed transponder is, seen from the transducer under the hull
+//               (in SHIP axes, so it tilts with roll and pitch: the MRU is needed to correct it)
+//   (The taut wire was removed on 21 Dec 2026: CyScan and HPR took its place.)
 //   Gyro 1-3    heading, each with its own small offset
 //   Wind 1, 2   relative wind speed and direction off the bow, at the mast top
 //   MRU 1, 2    roll and pitch
@@ -21,10 +24,11 @@
 // =============================================================
 
 import { CONFIG } from '../config.js';
-import { leverToNE, gauss } from './geometry.js';
+import { leverToNE, nedToBody, gauss } from './geometry.js';
 import { wrap360 } from '../utils/units.js';
 
 const SM = CONFIG.sensorModel;
+const SKIP = Symbol('no new reading');   // a lost laser pulse / sound ping: keep the last reading, no fresh data
 const SEN = CONFIG.sensors;
 
 function makeSensor(name, label, kind, rateHz) {
@@ -37,12 +41,13 @@ function makeSensor(name, label, kind, rateHz) {
   };
 }
 
-export function createSensors(tautWireHeadLever) {
+export function createSensors() {
   const list = [
     makeSensor('dgps1', 'DGPS 1', 'position', SM.dgps.rateHz),
     makeSensor('dgps2', 'DGPS 2', 'position', SM.dgps.rateHz),
     makeSensor('fanbeam', 'Fanbeam', 'position', SM.fanbeam.rateHz),
-    makeSensor('tautwire', 'Taut wire', 'position', SM.tautWire.rateHz),
+    makeSensor('cyscan', 'CyScan', 'position', SM.cyscan.rateHz),
+    makeSensor('hpr', 'HPR', 'position', SM.hpr.rateHz),
     makeSensor('gyro1', 'Gyro 1', 'gyro', SM.gyro.rateHz),
     makeSensor('gyro2', 'Gyro 2', 'gyro', SM.gyro.rateHz),
     makeSensor('gyro3', 'Gyro 3', 'gyro', SM.gyro.rateHz),
@@ -60,8 +65,28 @@ export function createSensors(tautWireHeadLever) {
   const P = CONFIG.platform, FT = CONFIG.fanbeamTarget;
   const reflector = { north: P.north + FT.northOffset, east: P.east + FT.eastOffset };
 
-  // Taut wire: where the clump weight landed on the seabed (true position), set when it lands
-  const tautWire = { anchor: null, lever: tautWireHeadLever };
+  // CyScan prism target on the platform, and the HPR transponder on the seabed (fixed, known positions)
+  const CT = CONFIG.cyscanTarget, HT = CONFIG.hprTransponder;
+  const cyscanTarget = { north: P.north + CT.northOffset, east: P.east + CT.eastOffset };
+  const transponder = { north: HT.north, east: HT.east, depth: CONFIG.environment.waterDepth };
+
+  // Lasers in bad weather (rain, spray, fog): more noise, and some readings are lost
+  const LW = SM.laserWeather;
+  function laser(truth, lever, target, M) {
+    const hs = truth.hs || 0;
+    const lost = Math.min(LW.maxDropout, Math.max(0, (hs - LW.dropoutFromHs) * LW.dropoutPerHs));
+    if (Math.random() < lost) return SKIP;                                  // this pulse was lost (no new reading)
+    const k = 1 + LW.noisePerHs * hs;
+    const u = trueNE(truth, lever);
+    const dn = target.north - u.north, de = target.east - u.east;
+    const range = Math.hypot(dn, de);
+    if (range > M.maxRange) return null;                                   // out of range: no reading
+    const trueBearing = Math.atan2(de, dn) * 180 / Math.PI;
+    return {
+      range: range + k * M.rangeNoise * gauss(),
+      relBearingDeg: wrap360(trueBearing - truth.ship.headingDeg + k * M.bearingNoiseDeg * gauss()),
+    };
+  }
 
   // True position (North / East) of a point on the ship
   function trueNE(truth, lever) {
@@ -80,24 +105,20 @@ export function createSensors(tautWireHeadLever) {
       w.e = w.e * k + kick * gauss();
       return { north: a.north + w.n + SM.dgps.noise * gauss(), east: a.east + w.e + SM.dgps.noise * gauss() };
     },
-    fanbeam(s, truth) {
-      const u = trueNE(truth, SEN.fanbeam);
-      const dn = reflector.north - u.north, de = reflector.east - u.east;
-      const range = Math.hypot(dn, de);
-      if (range > SM.fanbeam.maxRange) return null;                         // out of range: no reading
-      const trueBearing = Math.atan2(de, dn) * 180 / Math.PI;
-      return {
-        range: range + SM.fanbeam.rangeNoise * gauss(),
-        relBearingDeg: wrap360(trueBearing - truth.ship.headingDeg + SM.fanbeam.bearingNoiseDeg * gauss()),
-      };
-    },
-    tautwire(s, truth) {
-      if (!truth.tautWire.deployed) { tautWire.anchor = null; return null; } // weight not on the seabed
-      const head = trueNE(truth, tautWire.lever);
-      if (!tautWire.anchor) tautWire.anchor = { ...head };                   // it just landed, straight below the head
-      const off = { north: head.north - tautWire.anchor.north, east: head.east - tautWire.anchor.east };
-      // the sensor head measures the wire angle; offset = depth x tan(angle) (noise 0.3 m)
-      return { offN: off.north + SM.tautWire.noise * gauss(), offE: off.east + SM.tautWire.noise * gauss() };
+    fanbeam(s, truth) { return laser(truth, SEN.fanbeam, reflector, SM.fanbeam); },
+    cyscan(s, truth) { return laser(truth, SEN.cyscan, cyscanTarget, SM.cyscan); },
+    hpr(s, truth) {
+      // Noise and lost pings: thruster noise and air bubbles (big waves) drown the sound
+      const H = SM.hpr, load = truth.thrustLoad || 0, hs = truth.hs || 0;
+      if (Math.random() < H.dropoutAtFullThrust * load + H.dropoutPerHsAbove3 * Math.max(0, hs - 3)) return SKIP;   // ping lost
+      const u = trueNE(truth, SEN.hpr);
+      const dn = transponder.north - u.north, de = transponder.east - u.east;
+      const dd = transponder.depth - (SEN.hpr.z - (truth.motion.heave || 0));     // depth below the transducer
+      // The transducer is bolted to the hull: it sees the transponder in SHIP axes (tilted by roll and pitch)
+      const b = nedToBody(dn, de, dd, truth.ship.headingDeg, truth.motion.roll, truth.motion.pitch);
+      const slant = Math.hypot(dn, de, dd);
+      const sigma = Math.max(H.minNoise, H.noiseFraction * slant) * (1 + H.thrustNoise * load + H.seaNoise * hs);
+      return { bx: b.x + sigma * gauss(), by: b.y + sigma * gauss(), bz: b.z + 0.5 * sigma * gauss() };
     },
     gyro(s, truth) {
       const i = Number(s.name.slice(-1)) - 1;
@@ -131,7 +152,7 @@ export function createSensors(tautWireHeadLever) {
     const v = { ...value };
     if ('north' in v) { const d = s.fault === 'jump' ? SM.faultJumpM : size; v.north += d; }
     if ('range' in v) v.range += s.fault === 'jump' ? SM.faultJumpM : size;
-    if ('offN' in v) v.offN += s.fault === 'jump' ? SM.faultJumpM : size;
+    if ('bx' in v) v.bx += s.fault === 'jump' ? SM.faultJumpM : size;
     if ('headingDeg' in v) v.headingDeg = wrap360(v.headingDeg + (s.fault === 'jump' ? SM.faultJumpDeg : size));
     if ('fromDeg' in v) v.fromDeg = wrap360(v.fromDeg + (s.fault === 'jump' ? SM.faultJumpDeg * 8 : size * 4));   // wind: 40 deg
     if ('rollDeg' in v) v.rollDeg += s.fault === 'jump' ? SM.faultJumpDeg : size;
@@ -139,7 +160,7 @@ export function createSensors(tautWireHeadLever) {
   }
 
   // ---------- Every physics step: take readings when each sensor is due ----------
-  // truth = { ship, motion: {roll, pitch}, relWindKn, relWindFromDeg, tautWire: {deployed} }, t = sim time
+  // truth = { ship, motion: {roll, pitch, heave}, relWindKn, relWindFromDeg, hs (wave height, m), thrustLoad (0..1) }, t = sim time
   function update(dt, truth, t) {
     for (const s of list) {
       s.fresh = false;
@@ -148,7 +169,8 @@ export function createSensors(tautWireHeadLever) {
       if (s.timer > 0) continue;
       s.timer += s.period;
       const raw = measure[how(s)](s, truth);
-      const value = applyFault(s, raw, dt);
+      if (raw === SKIP && s.fault === 'ok') continue;
+      const value = applyFault(s, raw === SKIP ? s.reading : raw, dt);
       s.reading = value;
       s.time = t;
       s.fresh = true;
@@ -168,5 +190,5 @@ export function createSensors(tautWireHeadLever) {
     for (const s of list) { s.reading = null; s.time = 0; s.fresh = false; s.timer = 0; }
   }
 
-  return { list, byName, update, setFault, clearReadings, reflector, tautWire };
+  return { list, byName, update, setFault, clearReadings, reflector, cyscanTarget, transponder };
 }
