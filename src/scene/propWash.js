@@ -52,54 +52,6 @@ function bubbleMaterial() {
 }
 
 // ---------- Foam texture (drawn once in code) ----------
-function foamTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  // Transparent background with a faint white haze (aerated water), white blobs on top.
-  // The picture's alpha decides where foam shows.
-  g.fillStyle = 'rgba(255,255,255,0.3)';
-  g.fillRect(0, 0, 256, 256);
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 1400; i++) {
-    const x = rnd() * 256, y = rnd() * 256, r = 2 + rnd() * 9;
-    const grd = g.createRadialGradient(x, y, 0, x, y, r);
-    grd.addColorStop(0, `rgba(255,255,255,${0.5 + rnd() * 0.5})`);
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd;
-    // draw 9 copies so the pattern repeats without seams
-    for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) {
-      g.save(); g.translate(dx, dy); g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.restore();
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-// Shape of the patch: strong at the start (v = 0), fading along its length and at the sides
-function patchMask() {
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 256;
-  const g = c.getContext('2d');
-  const img = g.createImageData(64, 256);
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 64; x++) {
-      const v = 1 - y / 255, u = (x / 63) * 2 - 1;      // canvas top row = far end of the patch
-      const width = 0.45 + 0.55 * Math.sqrt(v);                 // the wake spreads out
-      const side = Math.max(0, 1 - (Math.abs(u) / width) ** 2);
-      const along = Math.min(1, v * 8) * (1 - v) ** 1.3;          // fade in quickly, fade out slowly
-      const a = Math.round(255 * side * along);
-      const k = (y * 64 + x) * 4;
-      img.data[k] = img.data[k + 1] = img.data[k + 2] = a;
-      img.data[k + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
-  return new THREE.CanvasTexture(c);
-}
-
 export function createPropWash(scene) {
   // ---------- Bubbles ----------
   const N = W.maxBubbles;
@@ -146,32 +98,11 @@ export function createPropWash(scene) {
     }
   }
 
-  // ---------- Surface wake patches (stern azimuths only) ----------
-  const foam = foamTexture();
-  const mask = patchMask();
-  const patches = {};
-  function patchFor(key) {
-    if (patches[key]) return patches[key];
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, map: foam.clone(), alphaMap: mask, transparent: true, opacity: 0,
-      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    });
-    mat.map.repeat.set(1.5, 4);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
-    mesh.rotation.order = 'YXZ';
-    mesh.renderOrder = 2;
-    mesh.name = 'wake_' + key;
-    scene.add(mesh);
-    patches[key] = { mesh, level: 0 };
-    return patches[key];
-  }
-
   // ---------- Every frame ----------
   // seaHeight(x, z) = wave height there (Level 7), so the wake rides on the waves
   let enabled = CONFIG.graphics.effects.propWash;   // Level 12 switch
   function update(dt, emitters, seaHeight) {
     bubbles.visible = enabled;
-    for (const p of Object.values(patches)) p.mesh.visible = enabled;
     if (!enabled) return;
     dt = Math.min(dt, 0.1);
     for (const e of emitters) {
@@ -182,26 +113,6 @@ export function createPropWash(scene) {
         const n = Math.floor(carry[e.key]);
         carry[e.key] -= n;
         if (n > 0) emit(e, n);
-      }
-      // Foam patch
-      if (e.type === 'azimuth') {
-        const p = patchFor(e.key);
-        p.level += (e.strength - p.level) * Math.min(1, dt * 0.8);   // foam builds up / dies away over ~1 s
-        const h = new THREE.Vector2(e.dir.x, e.dir.z);
-        const visible = p.level > 0.02 && h.lengthSq() > 1e-4;
-        p.mesh.visible = visible;
-        if (visible) {
-          h.normalize();
-          const len = 8 + (W.foamLengthAt100 - 8) * p.level;
-          const wid = 4 + (W.foamWidthAt100 - 4) * p.level;
-          // Patch starts a little behind the propeller and runs along the wash
-          const px = e.pos.x + h.x * (len / 2 + 1), pz = e.pos.z + h.y * (len / 2 + 1);
-          p.mesh.position.set(px, (seaHeight ? seaHeight(px, pz) : CONFIG.environment.seaLevel) + 0.06, pz);
-          p.mesh.rotation.set(-Math.PI / 2, Math.atan2(-h.x, -h.y), 0);   // lie flat, plane +Y (v) along the wash
-          p.mesh.scale.set(wid, len, 1);
-          p.mesh.material.opacity = Math.min(1, p.level * 1.5);
-          p.mesh.material.map.offset.y -= dt * (0.15 + 0.5 * p.level);   // foam flows away
-        }
       }
     }
 

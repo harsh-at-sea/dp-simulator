@@ -9,10 +9,12 @@
 //   With only two left, if they disagree we cannot tell which is wrong:
 //   both stay in, the one nearer the last good heading is used, and the
 //   status warns "DISAGREE".
-// WIND (2 sensors): if they agree, use the average. If they disagree by more
-//   than 5 kn or 20 deg, use the healthy one (not frozen, not missing); if both
-//   look healthy, use the one nearer the last good value and warn.
-// MRU (2 sensors): same as wind, for roll and pitch.
+// WIND (3 sensors) and MRU (3 sensors): the same rule since 23 Dec 2026.
+//   Three good ones: the average. One that disagrees with both others is
+//   outvoted (REJECTED). With only two left that disagree, the one nearer
+//   the last good value is used and the status warns "DISAGREE".
+//   This is why DP class 2 ships carry three: with two you can see THAT one
+//   is wrong, with three you can see WHICH one.
 // FROZEN: a sensor whose reading has not changed at all for 4 s is rejected
 //   (real sensors always have a little noise).
 // =============================================================
@@ -46,7 +48,7 @@ export function createVoting(sensors) {
   const out = {
     heading: { value: null, status: 'NO GYRO', used: [] },
     wind: { speedKn: 0, fromDeg: 0, status: 'NO WIND', used: [] },
-    mru: { rollDeg: 0, pitchDeg: 0, status: 'NO MRU', used: [] },
+    mru: { rollDeg: 0, pitchDeg: 0, heave: 0, status: 'NO MRU', used: [] },
     sensorStatus: {},                      // name -> 'OK' / 'REJECTED' / 'FROZEN' / 'NO DATA' / 'STANDBY'
   };
 
@@ -83,19 +85,21 @@ export function createVoting(sensors) {
     };
   }
 
-  // ---------- Two-sensor vote (wind and MRU) ----------
-  function votePair(names, t, agree, average, distanceToLast) {
-    const pair = names.map((n) => sensors.byName[n]);
+  // ---------- Two out of three (wind and MRU) ----------
+  function voteThree(names, t, agree, average, distanceToLast) {
     const live = [];
-    for (const s of pair) {
+    for (const s of names.map((n) => sensors.byName[n])) {
       if (!s.reading) out.sensorStatus[s.name] = 'NO DATA';
       else if (isFrozen(s, t)) out.sensorStatus[s.name] = 'FROZEN';
       else live.push(s);
     }
+    const nearest = () => [live.reduce((a, b) => (distanceToLast(a.reading) <= distanceToLast(b.reading) ? a : b))];
     let used = live, status = 'OK';
-    if (live.length === 2 && !agree(live[0].reading, live[1].reading)) {
-      used = [distanceToLast(live[0].reading) <= distanceToLast(live[1].reading) ? live[0] : live[1]];
-      status = 'DISAGREE';
+    if (live.length === 3) {
+      used = live.filter((s) => live.some((o) => o !== s && agree(s.reading, o.reading)));
+      if (!used.length) { used = nearest(); status = 'DISAGREE'; } else if (used.length < 3) status = '2 of 3';
+    } else if (live.length === 2) {
+      if (agree(live[0].reading, live[1].reading)) status = 'ONLY 2'; else { used = nearest(); status = 'DISAGREE'; }
     } else if (live.length === 1) status = 'ONLY 1';
     for (const s of live) out.sensorStatus[s.name] = used.includes(s) ? 'OK' : 'REJECTED';
     return { used, status, value: used.length ? average(used.map((s) => s.reading)) : null };
@@ -103,7 +107,7 @@ export function createVoting(sensors) {
 
   function voteWind(t) {
     const last = out.wind;
-    const r = votePair(['anemo1', 'anemo2'], t,
+    const r = voteThree(['anemo1', 'anemo2', 'anemo3'], t,
       (a, b) => Math.abs(a.speedKn - b.speedKn) <= R.windLimitKn && Math.abs(angleDiff(a.fromDeg, b.fromDeg)) <= R.windLimitDeg,
       (rs) => ({ speedKn: rs.reduce((s, x) => s + x.speedKn, 0) / rs.length, fromDeg: meanAngle(rs.map((x) => x.fromDeg)) }),
       (x) => Math.abs(x.speedKn - last.speedKn) + Math.abs(angleDiff(x.fromDeg, last.fromDeg)) / 4);
@@ -112,11 +116,11 @@ export function createVoting(sensors) {
 
   function voteMru(t) {
     const last = out.mru;
-    const r = votePair(['mru1', 'mru2'], t,
+    const r = voteThree(['mru1', 'mru2', 'mru3'], t,
       (a, b) => Math.abs(a.rollDeg - b.rollDeg) <= R.mruLimitDeg && Math.abs(a.pitchDeg - b.pitchDeg) <= R.mruLimitDeg,
-      (rs) => ({ rollDeg: rs.reduce((s, x) => s + x.rollDeg, 0) / rs.length, pitchDeg: rs.reduce((s, x) => s + x.pitchDeg, 0) / rs.length }),
+      (rs) => ({ rollDeg: rs.reduce((s, x) => s + x.rollDeg, 0) / rs.length, pitchDeg: rs.reduce((s, x) => s + x.pitchDeg, 0) / rs.length, heave: rs.reduce((s, x) => s + x.heave, 0) / rs.length }),
       (x) => Math.abs(x.rollDeg - last.rollDeg) + Math.abs(x.pitchDeg - last.pitchDeg));
-    out.mru = r.value ? { ...r.value, status: r.status, used: r.used.map((s) => s.name) } : { rollDeg: 0, pitchDeg: 0, status: 'NO MRU', used: [] };
+    out.mru = r.value ? { ...r.value, status: r.status, used: r.used.map((s) => s.name) } : { rollDeg: 0, pitchDeg: 0, heave: 0, status: 'NO MRU', used: [] };
   }
 
   // Called by the DP at 10 Hz

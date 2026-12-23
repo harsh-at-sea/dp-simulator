@@ -25,6 +25,7 @@ import { clock } from './eventLog.js';
 import { wrap180 } from '../utils/units.js';
 
 const REJECTED = ['FROZEN', 'JUMP', 'MEDIAN', 'DISAGREES', 'OUT OF RANGE', 'OLD DATA'];
+const WHY = { MEDIAN: 'too far from the middle of the others', DISAGREES: 'the others do not agree with it', JUMP: 'its position jumped', FROZEN: 'its reading is stuck', 'OLD DATA': 'its data is old' };
 
 export function createAlarms({ dp, nav, model, power, consequence, getRadii, log, getSimTime }) {
   const A = CONFIG.alarms, F = CONFIG.failures, P = CONFIG.power;
@@ -52,15 +53,15 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     if (s.mode === 'POSITION' && est.valid) {
       const r = getRadii(), warn = r.warn * relax, alarm = r.alarm * relax;
       const d = s.error.dist;
-      if (d > alarm || (isOn('posAlarm') && d > alarm * A.clearFraction)) add('posAlarm', 'alarm', `Position error ${d.toFixed(1)} m: outside ALARM circle (${alarm} m)`);
-      else if (d > warn || (isOn('posWarn') && d > warn * A.clearFraction)) add('posWarn', 'warning', `Position error ${d.toFixed(1)} m: outside warning circle (${warn} m)`);
+      if (d > alarm || (isOn('posAlarm') && d > alarm * A.clearFraction)) add('posAlarm', 'alarm', `Off position ${d.toFixed(1)} m, alarm limit ${alarm} m`);
+      else if (d > warn || (isOn('posWarn') && d > warn * A.clearFraction)) add('posWarn', 'warning', `Off position ${d.toFixed(1)} m, warning limit ${warn} m`);
     }
     // Heading deviation (whenever the DP holds heading)
     if (s.mode !== 'OFF') {
       const e = Math.abs(s.error.headingDeg);
       const hA = A.headingAlarmDeg * relax, hW = A.headingWarnDeg * relax;
-      if (e > hA || (isOn('hdgAlarm') && e > hA * A.clearFraction)) add('hdgAlarm', 'alarm', `Heading deviation ${e.toFixed(1)}° (limit ${hA}°)`);
-      else if (e > hW || (isOn('hdgWarn') && e > hW * A.clearFraction)) add('hdgWarn', 'warning', `Heading deviation ${e.toFixed(1)}° (limit ${hW}°)`);
+      if (e > hA || (isOn('hdgAlarm') && e > hA * A.clearFraction)) add('hdgAlarm', 'alarm', `Off heading ${e.toFixed(1)}°, alarm limit ${hA}°`);
+      else if (e > hW || (isOn('hdgWarn') && e > hW * A.clearFraction)) add('hdgWarn', 'warning', `Off heading ${e.toFixed(1)}°, warning limit ${hW}°`);
     }
 
     // Thrusters: trip, and "not following command" (how a DP notices a drive-off)
@@ -93,10 +94,10 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     // Position references
     if (!starting) {
       for (const r of nav.references.list()) {
-        if (r.enabled && REJECTED.includes(r.status)) add(`ref_${r.name}`, 'warning', `${r.label} rejected (${r.status})`);
+        if (r.enabled && REJECTED.includes(r.status)) add(`ref_${r.name}`, 'warning', `${r.label} rejected: ${WHY[r.status] || r.status.toLowerCase()}`);
       }
-      if (est.mode === 'POSITION LOST') add('posLost', 'alarm', 'POSITION LOST: no position reference for 30 s', 0);
-      else if (est.mode === 'DEAD RECKONING') add('deadReck', 'alarm', 'ALL POSITION REFERENCES LOST: dead reckoning', 0);
+      if (est.mode === 'POSITION LOST') add('posLost', 'alarm', 'POSITION LOST: no position reference for ' + CONFIG.estimator.deadReckoningSeconds + ' s', 0);
+      else if (est.mode === 'DEAD RECKONING') add('deadReck', 'alarm', 'ALL POSITION REFERENCES LOST: DP is running on its ship model', 0);
       else if (est.refsUsed === 1) add('oneRef', 'alarm', 'Only ONE position reference left: no cross-check');
 
       // Gyros, wind sensors, MRUs
@@ -108,10 +109,13 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
       }
       if (v.wind.status === 'DISAGREE') add('windVote', 'warning', `Wind sensors disagree: using ${v.wind.used.map((x) => 'sensor ' + x.slice(-1)).join(', ')}`);
       if (v.mru.status === 'DISAGREE') add('mruVote', 'warning', 'MRUs disagree');
+      for (const [n, what] of [['anemo1', 'Wind sensor 1'], ['anemo2', 'Wind sensor 2'], ['anemo3', 'Wind sensor 3'], ['mru1', 'MRU 1'], ['mru2', 'MRU 2'], ['mru3', 'MRU 3']]) {
+        const st = v.sensorStatus[n]; if (st === 'REJECTED' || st === 'FROZEN') add(`vote_${n}`, 'warning', `${what} ${st}: outvoted, not used`);
+      }
     }
 
     // Consequence analysis
-    if (consequence.result.status === 'FAILED') add('ca', 'alarm', `CONSEQUENCE ANALYSIS FAILED: ${consequence.result.text}`, 0);
+    if (consequence.result.status === 'FAILED') add('ca', 'alarm', `Consequence analysis: ${consequence.result.text}`, 0);
     return on;
   }
 

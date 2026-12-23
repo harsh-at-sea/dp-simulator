@@ -51,9 +51,10 @@ export function createShipLights(vesselRoot) {
   const tex = glowTexture();
   const sw = { nav: E.navLights, deck: E.deckLights, dp: E.dpAlertLights, spots: true };
 
+  const glows = [];
   const sprite = (colour) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: colour, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
-    s.renderOrder = 5;
+    s.renderOrder = 5; glows.push({ material: s.material, base: new THREE.Color(colour) });
     return s;
   };
 
@@ -61,7 +62,7 @@ export function createShipLights(vesselRoot) {
   // MV AEMA (Dec 2026): markers mastheadFwd, ramTop / ramMid / ramBottom (red-white-red),
   // sidelightPort / sidelightStbd (lens meshes) and sternLight. Level 3 names still work.
   const BY_NAME = {
-    mastheadFwd: ['masthead', 0xfff4d6], ramTop: ['ram', 0xff2a1a], ramMid: ['ram', 0xfff4d6], ramBottom: ['ram', 0xff2a1a],
+    mastheadFwd: ['masthead', 0xfff4d6], mastheadAft: ['masthead', 0xfff4d6], ramTop: ['ram', 0xff2a1a], ramMid: ['ram', 0xfff4d6], ramBottom: ['ram', 0xff2a1a],
     sidelightStbd: ['stbd', 0x30ff60], sidelightPort: ['port', 0xff2a1a], sternLight: ['stern', 0xfff4d6],
   };
   const nav = [];
@@ -129,7 +130,9 @@ export function createShipLights(vesselRoot) {
 
   // Every frame. dark: 0 day ... 1 night. throughWaterKn: speed through the water.
   // dpStatus: 'off' | 'green' | 'yellow' | 'red'
-  function update(camera, ship, dark, throughWaterKn, dpStatus) {
+  // gain: how bright a lamp must be to look right at the present camera exposure (main.js)
+  function update(camera, ship, dark, throughWaterKn, dpStatus, gain = 1) {
+    for (const q of glows) q.material.color.copy(q.base).multiplyScalar(gain);
     // Where is the camera, seen from the ship? (bearing relative to the bow)
     const dN = -camera.position.z - ship.north, dE = camera.position.x - ship.east;
     const rel = ((Math.atan2(dE, dN) * 180 / Math.PI - ship.headingDeg) % 360 + 540) % 360 - 180;   // -180..180
@@ -150,18 +153,18 @@ export function createShipLights(vesselRoot) {
     const deckOn = sw.deck && dark > 0.2;
     for (const sp of spots) {
       sp.l.visible = sw.spots;                  // stays in the scene (no shader recompile); only dims to 0
-      sp.l.intensity = deckOn ? 5000 * dark : 0;
+      sp.l.intensity = deckOn ? 1500 * dark * gain : 0;
       sp.s.visible = deckOn;
       sp.s.scale.setScalar(2.5);
     }
     for (const g of [M.portGlass, ...(vesselRoot.userData.windowMaterials || [])]) {   // lit cabin windows
       g.emissive.setHex(0xffc98a);
-      g.emissiveIntensity = deckOn ? 0.9 * dark : 0;
+      g.emissiveIntensity = deckOn ? 0.9 * dark * gain : 0;
     }
     // DP alert lamps
     for (const [name, l] of Object.entries(lamps)) {
       const on = sw.dp && dpStatus === name;
-      l.mat.emissiveIntensity = on ? 3 : 0;
+      l.mat.emissiveIntensity = on ? 3 * gain : 0;
       l.s.visible = on;
       l.s.material.opacity = 0.35 + 0.65 * dark;
       l.s.scale.setScalar(1 + 1.5 * dark);

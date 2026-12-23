@@ -51,13 +51,6 @@ export function createCameraRig(domElement) {
   const startPos = new THREE.Vector3(), startQuat = new THREE.Quaternion();
   const finalPos = new THREE.Vector3(), finalQuat = new THREE.Quaternion();
 
-  // Keys 0..8 choose the view (only with CONFIG.ui.debugKeys on; the view buttons do it otherwise)
-  window.addEventListener('keydown', (e) => {
-    if (!CONFIG.ui.debugKeys || e.target.tagName === 'INPUT') return;
-    const n = Number(e.key);
-    if (Number.isInteger(n) && n >= 0 && n < VIEW_NAMES.length) setView(n);
-  });
-
   function setView(n) {
     if (n === view) return;
     if (smooth && orbitStarted) {            // remember where we are, to glide from here

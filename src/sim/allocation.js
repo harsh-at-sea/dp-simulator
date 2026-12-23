@@ -71,7 +71,8 @@ export function createAllocator(model) {
     let mag = Math.hypot(fx, fy);
     const c = cap(t);
     if (mag > c) { fx *= c / mag; fy *= c / mag; mag = c; }
-    if (mag < 1e-9 || t.forbiddenCentre === null) return [fx, fy];
+    // the zone protects the OTHER pod: with that pod dead there is nothing to protect
+    if (mag < 1e-9 || t.forbiddenCentre === null || !model.list.some((o) => o !== t && o.type === 'azimuth' && o.available)) return [fx, fy];
     const ang = Math.atan2(fy, fx) * RAD2DEG;
     if (Math.abs(wrap180(ang - t.forbiddenCentre)) >= half) return [fx, fy];
     // Inside the zone: slide to the zone edge on the side the pod is already on,

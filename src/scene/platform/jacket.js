@@ -126,19 +126,19 @@ export function createJacket(sharedMats) {
     group.add(mudmat);
 
     // Skirt pile guide sleeves clustered around each leg at waterline (visible in real photo)
-    const pWater = legPos(ix, iz, yWater);
+    const pWater = legPos(ix, iz, ySeabed);
     for (let s = 0; s < sleeveCountPerLeg; s++) {
       const ang = (s / sleeveCountPerLeg) * Math.PI * 2;
       const dist = legRadius + 0.95; // GUESS
       const sx = pWater.x + Math.cos(ang) * dist;
       const sz = pWater.z + Math.sin(ang) * dist;
 
-      dummy.position.set(sx, yWater - 2.0, sz); // top reaches ~y = +4 m // GUESS
+      dummy.position.set(sx, -93.0, sz); // the piles that pin the legs to the seabed // GUESS
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
       sleeveMatrices.push(dummy.matrix.clone());
 
-      dummy.position.set(sx, yWater + 4.1, sz);
+      dummy.position.set(sx, -86.8, sz);
       dummy.updateMatrix();
       sleeveCapMatrices.push(dummy.matrix.clone());
     }
@@ -248,18 +248,16 @@ export function createJacket(sharedMats) {
   // ---------------------------------------------------------------------------
   // 4. Vertical risers, caissons & pipe clamps inside the leg bay
   // ---------------------------------------------------------------------------
-  const riserPositions = [
-    [-6.0, -3.0], [-4.2, -3.0], [-2.4, -3.0],
-    [-6.0,  0.0], [-4.2,  0.0], [-2.4,  0.0],
-    [ 4.5, -5.0], [ 6.2, -5.0],
-    [ 7.5,  8.0], [ 9.2,  8.0],
+  const riserPositions = [   // the wells' steel conductors stand here in rows, under the derricks
+    [3.2, -12.5], [3.2, -10], [3.2, -7.5], [3.2, -5], [5.6, -12.5], [5.6, -10], [5.6, -7.5], [5.6, -5], [8.0, -12.5], [8.0, -10], [8.0, -7.5], [8.0, -5], [10.4, -12.5], [10.4, -10], [10.4, -7.5], [10.4, -5],
+    [-8, 6], [-6, 6], [14, 6],
   ]; // GUESS
 
   const clampGeom = new THREE.BoxGeometry(0.95, 0.35, 0.95); // GUESS
   const clampMatrices = [];
 
   for (const [rx, rz] of riserPositions) {
-    addZoneMember(new THREE.Vector3(rx, ySeabed, rz), new THREE.Vector3(rx, yDeckBase, rz), 0.32, 10, true);
+    addZoneMember(new THREE.Vector3(rx, ySeabed, rz), new THREE.Vector3(rx, yDeckBase, rz), 0.4, 10, true);
     for (const cy of [-76, -52, -28, -6, 5.2]) {
       dummy.position.set(rx, cy, rz);
       dummy.rotation.set(0, 0, 0);

@@ -466,7 +466,7 @@ export function applyHullPaint(hull, mats) {
   const belowMesh = hull.getObjectByName('hullShellBelow');
 
   if (aboveMesh) {
-    const t = createHullPlatingTexture('#b8281d', 11, 1);   // Claude: plated steel texture
+    const t = createHullPlatingTexture('#a3281c', 11, 1);   // Claude: plated steel texture
     aboveMesh.material = new THREE.MeshStandardMaterial({
       map: t.map, bumpMap: t.bump, bumpScale: 0.6,
       roughness: 0.5,
@@ -558,10 +558,10 @@ export function applyHullPaint(hull, mats) {
       buildCurvedSideDecal({
         name: `bowName${tag}`,
         side,
-        zStart: -30.5,   // Claude: 6.5 m x 1.4 m (was 10 m x 1.2 m: small, stretched letters)
-        zEnd: -24.0,
-        yBot: 3.9,
-        yTop: 5.3,
+        zStart: -36.6,   // high on the flare, like the reference ship
+        zEnd: -30.1,
+        yBot: 8.1,
+        yTop: 9.5,
         texture: bowNameTex,
       })
     );

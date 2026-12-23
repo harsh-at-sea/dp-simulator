@@ -32,14 +32,15 @@ export function createRain(scene) {
   }
 
   // Called every frame. windN / windE: wind velocity towards (m/s, world North / East)
-  function update(dt, camera, Hs, windN, windE, underwater) {
+  // light = brightness of the sky; clear = no drops closer than this (the camera is indoors)
+  function update(dt, camera, Hs, windN, windE, underwater, light = 1, clear = 0) {
     const amount = Math.min(1, Math.max(0, (Hs - R.startHs) / (R.fullHs - R.startHs)));
     const show = enabled && mesh && amount > 0 && !underwater;
     if (mesh) mesh.visible = show;
     if (!show) return;
     const n = Math.max(1, Math.floor(max * (0.25 + 0.75 * amount)));   // light rain at first, heavy in a storm
     mesh.geometry.setDrawRange(0, n * 2);
-    mesh.material.opacity = 0.2 + 0.25 * amount;
+    mesh.material.opacity = 0.10 + 0.14 * amount; mesh.material.color.setScalar(light);
     // Drops move with the wind (world x = East, z = -North)
     const vx = windE * 0.6, vz = -windN * 0.6, vy = -R.fallSpeed;
     const len = R.streakLength / R.fallSpeed;            // streak = the path over this many seconds
@@ -53,6 +54,7 @@ export function createRain(scene) {
       if (drops[j + 2] < -half) drops[j + 2] += R.boxSize; else if (drops[j + 2] > half) drops[j + 2] -= R.boxSize;
       const x = cx + drops[j], y = cy + drops[j + 1], z = cz + drops[j + 2];
       const k = i * 6;
+      if (clear && Math.abs(drops[j]) < clear && Math.abs(drops[j + 2]) < clear) { pos.fill(-9999, k, k + 6); continue; }
       pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
       pos[k + 3] = x - vx * len; pos[k + 4] = y - vy * len; pos[k + 5] = z - vz * len;
     }

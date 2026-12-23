@@ -14,11 +14,12 @@ import { createEstimator } from './estimator.js';
 export function createNavigation(sensors) {
   const nav = {
     voting: null, references: null, estimator: null,
-    update(dt, t) {
+    // actuators = { thrust: what the thrusters report back }
+    update(dt, t, actuators = {}) {
       const voted = nav.voting.update(t);
       const est = nav.estimator.out.mode === 'STARTING' ? null : nav.estimator.out;   // no estimate until the first fix
       const accepted = nav.references.update(t, voted, est);
-      nav.estimator.update(dt, t, accepted, voted.heading.value);
+      nav.estimator.update(dt, t, accepted, voted.heading.value, { ...actuators, wind: voted.wind, heave: voted.mru.heave });
       return nav.estimator.out;
     },
     estimate: () => nav.estimator.out,      // { north, east, headingDeg, u, v, rDegS, sigmaPos, valid, mode, ... }

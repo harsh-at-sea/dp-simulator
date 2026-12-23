@@ -1,62 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DP-2 PSV Simulator</title>
-  <link rel="stylesheet" href="style.css">
-
-  <!-- Import map: tells the browser where "three" and "three/addons/" come from.
-       Level 12: a local copy in vendor/three (version 0.160.0), so it runs with no internet. -->
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "./vendor/three/build/three.module.js",
-        "three/addons/": "./vendor/three/examples/jsm/"
-      }
-    }
-  </script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MV AEMA — DP simulator</title>
+<link rel="stylesheet" href="view.css">
+<link rel="stylesheet" href="panel.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
 </head>
 <body>
-  <!-- Top bar: Visitor / Operator switch, camera views, Weather, Labels, Help (src/ui/topBar.js) -->
-  <div id="topBar"></div>
-
-  <!-- The 3D canvas is added inside this div by src/scene/renderer.js
-       (full width in Visitor mode, left part in Operator mode) -->
-  <div id="viewport"></div>
-
-  <!-- Visitor mode: status strip, 4 big buttons, caption (src/ui/visitor/visitorScreen.js) -->
-  <div id="visitor"></div>
-
-  <!-- DP operator console (right side, Operator mode), filled by src/ui/console/console.js -->
-  <div id="console"></div>
-
-  <!-- Labels with leader lines (Labels button), filled by src/ui/labels.js -->
-  <div id="labels"></div>
-
-
-  <!-- Weather sliders and presets, filled by src/ui/weatherPanel.js; moved into the Weather pop-up -->
-  <div id="weatherPanel"></div>
-
-  <!-- True vs estimated, filled by src/ui/sensorPanel.js; moved into the console's Sensors tab -->
-  <div id="sensorPanel"></div>
-
-
-  <!-- Every control is listed in the Help overlay (? key or Help button), src/ui/helpOverlay.js -->
-
-  <!-- Shown only if something fails while loading -->
-  <div id="error" hidden></div>
-
-  <!-- Show load problems on screen (e.g. no internet, so Three.js could not download) -->
-  <script>
-    window.addEventListener('error', (e) => {
-      const box = document.getElementById('error');
-      box.hidden = false;
-      box.textContent = 'Something failed to load or run:\n' + (e.message || (e.target && e.target.src) || 'unknown') +
-        '\n\nPress F12 and open the Console tab for the red error.';
-    }, true);
-  </script>
-
-  <script type="module" src="src/main.js"></script>
+<!-- the ship window, the gauges under it, the control panel at the right -->
+<main id="desk">
+  <section id="window"><div id="view"></div></section>
+  <section id="strip" class="metal"></section>
+  <aside id="panel" class="metal"></aside>
+</main>
+<div id="error" hidden></div>
+<script>
+  window.addEventListener('error', (e) => { const b = document.getElementById('error'); b.hidden = false; b.textContent = 'Something failed: ' + (e.message || (e.target && e.target.src) || 'unknown') + '\nPress F12, open Console, and copy the red line.'; }, true);
+</script>
+<script type="module" src="src/main.js"></script>
 </body>
 </html>

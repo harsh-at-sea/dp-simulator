@@ -14,8 +14,8 @@
 //               (in SHIP axes, so it tilts with roll and pitch: the MRU is needed to correct it)
 //   (The taut wire was removed on 21 Dec 2026: CyScan and HPR took its place.)
 //   Gyro 1-3    heading, each with its own small offset
-//   Wind 1, 2   relative wind speed and direction off the bow, at the mast top
-//   MRU 1, 2    roll and pitch
+//   Wind 1-3    relative wind speed and direction off the bow, at the mast top
+//   MRU 1-3     roll, pitch and heave
 //
 // Each sensor also has a TEST FAULT (set from the sensor panel):
 //   ok / frozen (repeats the last value) / jump (sudden offset) / drift (offset grows) / off (no data)
@@ -53,8 +53,10 @@ export function createSensors() {
     makeSensor('gyro3', 'Gyro 3', 'gyro', SM.gyro.rateHz),
     makeSensor('anemo1', 'Wind 1', 'wind', SM.wind.rateHz),
     makeSensor('anemo2', 'Wind 2', 'wind', SM.wind.rateHz),
+    makeSensor('anemo3', 'Wind 3', 'wind', SM.wind.rateHz),
     makeSensor('mru1', 'MRU 1', 'mru', SM.mru.rateHz),
     makeSensor('mru2', 'MRU 2', 'mru', SM.mru.rateHz),
+    makeSensor('mru3', 'MRU 3', 'mru', SM.mru.rateHz),
   ];
   const byName = Object.fromEntries(list.map((s) => [s.name, s]));
 
@@ -136,6 +138,7 @@ export function createSensors() {
       return {
         rollDeg: truth.motion.roll + SM.mru.offsetsDeg[i] + SM.mru.noiseDeg * gauss(),
         pitchDeg: truth.motion.pitch + SM.mru.offsetsDeg[i] + SM.mru.noiseDeg * gauss(),
+        heave: truth.motion.heave + 0.03 * gauss(),
       };
     },
   };

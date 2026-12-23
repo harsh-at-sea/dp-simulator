@@ -14,14 +14,14 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 
-export function createLightning(scene, skyParts, renderer, sea) {
+export function createLightning(scene, setFlash) {
   const L = CONFIG.graphics.lightning;
   let enabled = CONFIG.graphics.effects.lightning;
   let wait = L.minGapSeconds, t = -1, flickers = [];
   let strikes = 0;
 
   const mat = new THREE.MeshBasicMaterial({
-    color: 0xdfe8ff, transparent: true, opacity: 0, fog: false, toneMapped: false,
+    color: new THREE.Color(20, 22, 28), transparent: true, opacity: 0, fog: false, toneMapped: false,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
   const bolt = new THREE.Mesh(new THREE.BufferGeometry(), mat);
@@ -70,7 +70,7 @@ export function createLightning(scene, skyParts, renderer, sea) {
     const stormy = enabled && Hs >= L.startHs;
     if (t < 0) {                                       // waiting for the next strike
       bolt.visible = false;
-      sea.setFlash(0);
+      setFlash(0);
       if (!stormy) { wait = Math.max(wait, L.minGapSeconds * 0.5); return; }
       wait -= dt;
       if (wait > 0) return;
@@ -89,15 +89,13 @@ export function createLightning(scene, skyParts, renderer, sea) {
     const flash = on ? 1 : 0;
     bolt.visible = on && !underwater;
     mat.opacity = flash;
-    skyParts.fill.intensity += flash * L.flashFill;
-    renderer.toneMappingExposure += flash * L.flashExposure;
-    sea.setFlash(flash);
+    setFlash(flash);
     if (t > end) { t = -1; wait = L.minGapSeconds + Math.random() * (L.maxGapSeconds - L.minGapSeconds); }
   }
 
   return {
     update,
-    setEnabled: (on) => { enabled = on; if (!on) { t = -1; bolt.visible = false; sea.setFlash(0); } },
+    setEnabled: (on) => { enabled = on; if (!on) { t = -1; bolt.visible = false; setFlash(0); } },
     strikes: () => strikes,
     strikeNow: () => { wait = 0; },                     // for testing: next frame strikes (if stormy)
   };

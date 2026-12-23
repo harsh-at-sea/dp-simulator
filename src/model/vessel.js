@@ -2,8 +2,8 @@
 // vessel.js — the 3D ship MV AEMA, assembled from its parts (Dec 2026 redesign,
 // Damen PSV 5000 look at 80 m x 18 m). The parts live in src/model/ship/:
 //   hull.js            lofted hull, fittings, paint and marks
-//   superstructure.js  deckhouse, accommodation, bridge (with the DP consoles
-//                      and live screens) and the mast / monkey island
+//   superstructure.js  bow cap, houses, eight-sided bridge (with the DP consoles
+//                      and live screens) and the mast; built with utils/kit.js
 //   thrusters.js       2 bow tunnels + 2 stern azimuth pods
 //   deckOutfit.js      crash rails, deck sockets and deck cargo
 //   subseaCrane.js     100 t knuckle-boom crane (port, aft)
@@ -39,6 +39,7 @@ import { createRescueBoat } from './ship/rescueBoat.js';
 import { createRescueDavit } from './ship/rescueDavit.js';
 import { createBridgeScreens } from './ship/bridgeScreens.js';
 import { mergeStatic } from '../utils/mergeStatic.js';
+import { weatherAll, timberDeck } from '../render/weathering.js';
 
 // Model point (x stbd, y up, z aft) -> ship axes (x fwd, y stbd, z down)
 const toShip = (v) => ({ x: -v.z, y: v.x, z: -v.y });
@@ -129,7 +130,7 @@ function createCyscan() {
   const grey = new THREE.MeshStandardMaterial({ color: 0x9aa3a9, metalness: 0.6, roughness: 0.4 });
   const white = new THREE.MeshStandardMaterial({ color: 0xf0f0ec, roughness: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f23, roughness: 0.25, metalness: 0.3 });
-  const roofY = 16.54 - g.position.y;                     // bridge roof top, in this group's frame
+  const roofY = 17.0 - g.position.y;                     // bridge roof top, in this group's frame
   const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, -roofY - 0.45, 12), grey);
   pipe.position.y = (roofY - 0.45) / 2;
   const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.06, 16), grey);
@@ -169,7 +170,7 @@ function createHprPole() {
 
 // Labels for the "Labels" button (ui/labels.js looks for userData.isLabelled)
 const LABELS = {
-  dgps1: 'DGPS 1', dgps2: 'DGPS 2', anemo1: 'Wind sensor 1', anemo2: 'Wind sensor 2', fanbeam: 'Fanbeam laser',
+  dgps1: 'DGPS 1', dgps2: 'DGPS 2', anemo1: 'Wind sensor 1', anemo2: 'Wind sensor 2', anemo3: 'Wind sensor 3', fanbeam: 'Fanbeam laser',
   radar1: 'Radar 1 (X-band)', radar2: 'Radar 2 (S-band)',
 };
 
@@ -179,6 +180,12 @@ export function createVessel(scene) {
 
   const hull = createHull();
   root.add(hull);
+  const plank = hull.getObjectByName('cargoDeck');
+  if (plank) timberDeck(plank);
+  for (const [name, dish] of [['hullShellAbove', 0.10], ['hullBootTop', 0.05], ['hullShellBelow', 0.05]]) {
+    const m = hull.getObjectByName(name)?.material;
+    if (m) weatherAll(hull.getObjectByName(name), () => ({ rust: 0.5, dirt: 0.55, runs: 0.75, dish, soak: 1, gloss: 0.8, scale: 1 / 7 }));
+  }
 
   const sup = createSuperstructure();
   root.add(sup);
@@ -224,7 +231,7 @@ export function createVessel(scene) {
 
   // Named points other code uses (ship axes: x fwd, y stbd, z down)
   const markers = {};
-  for (const n of ['bridgeEye', 'aftDpEye', 'floodlightPort', 'floodlightStbd', 'dpAlertLamps', 'mastheadFwd']) {
+  for (const n of ['bridgeEye', 'aftDpEye', 'floodlightPort', 'floodlightStbd', 'dpAlertLamps', 'mastheadFwd', 'mastheadAft']) {
     if (sup.getObjectByName(n)) markers[n] = toShip(at(n));
   }
   // Stern light: white, on the transom centreline above the roller (COLREG 21(c))
@@ -247,6 +254,15 @@ export function createVessel(scene) {
   // Speed-up: join every part that never moves into one mesh per material
   // (about 1,000 meshes -> about 100; it looks exactly the same). Moving parts,
   // the screens, the lamps and the cargo (it can be hidden) are left as they are.
+  // Paint wear, dirt and rust on everything else (render/weathering.js)
+  const indoors = (o) => { for (let p = o; p; p = p.parent) if (/interior|console|chair|screen/i.test(p.name)) return true; return false; };
+  weatherAll(root, (m, o) => {
+    if (indoors(o) || /rubber|lampLens|Lens$|brass|insideBridge|sign/.test(m.name)) return null;
+    if (m.metalness > 0.8 && m.roughness < 0.4) return { rust: 0.08, dirt: 0.35, runs: 0.2 };          // bare bright steel, bronze
+    const L = m.color.r * 0.21 + m.color.g * 0.72 + m.color.b * 0.07;
+    return L > 0.45 ? { rust: 0.16, dirt: 0.42, runs: 0.6, dish: 0.045 } : { rust: 0.34, dirt: 0.55, runs: 0.45, dish: 0.03 };
+  });
+
   const KEEP = new Set(['antenna', 'cups', 'vane', 'head', 'sidelightPort', 'sidelightStbd', 'deckCargo']);
   const deckMesh = hull.getObjectByName('cargoDeck');
   const deckMaterial = deckMesh ? deckMesh.material : null;

@@ -61,13 +61,14 @@ export function createPlatformLights(platform) {
   });
 
   let enabled = CONFIG.graphics.effects.deckLights, realLamps = true;
-  function update(dark) {
+  function update(dark, gain = 1) {
+    points.material.color.setScalar(gain);
     const on = enabled && dark > 0.2;
     group.visible = on;
     points.material.opacity = Math.min(1, dark * 1.2);
     // (lamps stay in the scene and only dim to 0: switching a light on/off would make every
     //  material recompile and the picture stutter; Low quality removes them once)
-    for (const l of lamps) { l.visible = realLamps; l.intensity = on ? 9000 * dark : 0; }
+    for (const l of lamps) { l.visible = realLamps; l.intensity = on ? 2600 * dark * gain : 0; }
   }
 
   return { update, setEnabled: (on) => { enabled = on; }, setLamps: (on) => { realLamps = on; }, obstructionLights: tops.length };

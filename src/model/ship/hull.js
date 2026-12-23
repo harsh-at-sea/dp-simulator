@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createShipMaterials } from './materials.js';
 import { addHullFittings } from './hullFittings.js';
 import { applyHullPaint } from './hullPaint.js';
+import { buildBowShell } from './bow.js';
 
 // Half-width of the gap in the stern bulwark over the stern roller (roller 6 m + bearing blocks), m
 const STERN_ROLLER_GAP_HALF = 3.6;
@@ -95,9 +96,11 @@ function buildLoftedShell(stationZs, profiles, aboveMat, bootMat, belowMat) {
       const d = l1[i];
       if (!a || !b || !c || !d) continue;
       if (isQuadInsideTunnel(a, b, c, d)) continue;
+      if (Math.max(Math.abs(a.x), Math.abs(b.x), Math.abs(c.x), Math.abs(d.x)) < 0.02) continue;   // nothing in front of the stem
 
       const avgY = (a.y + b.y + c.y + d.y) * 0.25;
       let target = aboveTris;
+      if (avgY > HULL_DIMS.bootTopHalfH && (a.z + d.z) / 2 < HULL_DIMS.forecastleStepZ) continue;   // the high bow is its own smooth surface: bow.js
       if (avgY < -HULL_DIMS.bootTopHalfH) target = belowTris;
       else if (avgY < HULL_DIMS.bootTopHalfH) target = bootTris;
 
@@ -219,7 +222,7 @@ function buildBulwarkInnersCapsAndTransom(stationZs, profiles, mat) {
 
   for (const side of [-1, 1]) {
     const baseVertex = positions.length / 3;
-    const n = stationZs.length;
+    const n = stationZs.findIndex((z) => z <= HULL_DIMS.forecastleStepZ + 1e-6) + 1;   // cargo deck only
 
     // 3 vertices per station: innerBottom, innerTop, outerTop
     for (let i = 0; i < n; i++) {
@@ -307,22 +310,6 @@ function buildTransomPlate(profile, mat) {
   geom.translate(0, 0, z);
   const mesh = new THREE.Mesh(geom, mat);
   mesh.name = 'transomPlate';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-/**
- * Builds the vertical forecastle step bulkhead at z = -8 from y = 2.0 to y = 4.8.
- */
-function buildForecastleStepPlate(profile, mat) {
-  const z = HULL_DIMS.forecastleStepZ;
-  const maxX = Math.max(0.5, profile[profile.length - 1].x - HULL_DIMS.bulwarkT);
-  const h = HULL_DIMS.forecastleDeckY - HULL_DIMS.cargoDeckY;
-  const geom = new THREE.BoxGeometry(maxX * 2, h, 0.25);
-  geom.translate(0, HULL_DIMS.cargoDeckY + h * 0.5, z);
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.name = 'forecastleStepPlate';
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
@@ -592,11 +579,6 @@ export function createHull() {
     roughness: 0.82,
     metalness: 0.08,
   });
-  const foreDeckPlain = new THREE.MeshStandardMaterial({
-    color: 0x6f767e,
-    roughness: 0.7,
-    metalness: 0.35,
-  });
 
   const hull = new THREE.Group();
   hull.name = 'hull';
@@ -619,8 +601,10 @@ export function createHull() {
   hull.add(buildTransomPlate(profiles[0], hullRedPlain));
   hull.add(buildBulwarkInnersCapsAndTransom(stationZs, profiles, hullRedPlain));
 
-  const stepStationIdx = stationZs.findIndex((z) => Math.abs(z - HULL_DIMS.forecastleStepZ) < 1e-6);
-  hull.add(buildForecastleStepPlate(profiles[Math.max(0, stepStationIdx)], hullRedPlain));
+  // the high bow: one smooth flared surface with the same paint (see bow.js)
+  const bow = new THREE.Mesh(buildBowShell(), hullRedPlain);
+  bow.name = 'hullShellBow'; bow.castShadow = bow.receiveShadow = true;
+  hull.add(bow);
 
   hull.add(
     buildStationDeckStrip(
@@ -631,17 +615,6 @@ export function createHull() {
       HULL_DIMS.forecastleStepZ,
       0.02,
       cargoDeckPlain
-    )
-  );
-  hull.add(
-    buildStationDeckStrip(
-      'forecastleDeck',
-      stationZs,
-      profiles,
-      HULL_DIMS.forecastleStepZ,
-      HULL_DIMS.stemDeckZ,
-      0.02,
-      foreDeckPlain
     )
   );
 
@@ -681,6 +654,7 @@ export function createHull() {
   // the tunnel collar plates wear the same painted/texture material as the bottom shell
   const belowShell = hull.getObjectByName('hullShellBelow');
   for (const c of tunnelCollars) if (belowShell) c.material = belowShell.material;
+  bow.material = hull.getObjectByName('hullShellAbove').material;
 
   return hull;
 }

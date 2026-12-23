@@ -138,7 +138,7 @@ export function createFlareFlame(scene, tipObject) {
     }
   }
 
-  function update(dt, camera, { windFromDeg = 0, windMs = 5, darkness = 0, rendererHeight = 800 } = {}) {
+  function update(dt, camera, { windFromDeg = 0, windMs = 5, darkness = 0, rendererHeight = 800, gain = 1 } = {}) {
     dt = Math.min(dt, 0.05);
     time += dt;
     // wind blowing TOWARDS: world x = East, z = -North
@@ -204,12 +204,13 @@ export function createFlareFlame(scene, tipObject) {
       fire.pos[i * 3 + 2] += fire.vel[i * 3 + 2] * dt;
       fire.size[i] = F.flameStartSize + (F.flameEndSize - F.flameStartSize) * Math.sqrt(t);
       flameColour(t, c);
-      fire.col[i * 4] = c[0]; fire.col[i * 4 + 1] = c[1]; fire.col[i * 4 + 2] = c[2];
+      const hot = F.brightness * Math.max(0.03, Math.min(1, gain * 0.8)) * (1 - 0.75 * t);
+      fire.col[i * 4] = c[0] * hot; fire.col[i * 4 + 1] = c[1] * c[1] * hot; fire.col[i * 4 + 2] = c[2] * c[2] * hot;
       fire.col[i * 4 + 3] = c[3] * (0.85 + 0.15 * flicker);
     }
 
     // --- move smoke ---
-    const grey = 0.45 * (1 - 0.8 * darkness);           // light grey haze, not black soot
+    const grey = Math.min(1.3, 0.5 * gain);           // light grey haze, not black soot
     for (let i = 0; i < smoke.count; i++) {
       if (smoke.age[i] >= 1) continue;
       smoke.age[i] += dt / smoke.life[i];
@@ -236,7 +237,7 @@ export function createFlareFlame(scene, tipObject) {
     glow.position.set(tip.x + wx * 0.35, tip.y + F.flameHeight * 0.35, tip.z + wz * 0.35);
     const g = F.glowSize * (0.9 + 0.2 * flicker) * (1 + 0.8 * darkness);
     glow.scale.set(g, g, 1);
-    glow.material.opacity = (0.25 + 0.65 * darkness) * flicker;
+    glow.material.opacity = (0.25 + 0.65 * darkness) * flicker; glow.material.color.setScalar(Math.min(1, gain));
   }
 
   return { group, update };

@@ -73,7 +73,7 @@ function createFanbeam(M) {
 function createMarkers() {
   const g = new THREE.Group();
   g.name = 'dpMarkers';
-  for (const key of ['gyro1', 'gyro2', 'gyro3', 'mru1', 'mru2']) {
+  for (const key of ['gyro1', 'gyro2', 'gyro3', 'mru1', 'mru2', 'mru3']) {
     const p = SEN[key];
     g.add(marker(key, p.x, p.y, p.z, p.label + ' (inside)'));
   }

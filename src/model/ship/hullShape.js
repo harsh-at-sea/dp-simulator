@@ -2,7 +2,7 @@
 // Axes: Y up, -Z = bow (forward), +Z = stern, +X = starboard, origin at (0, 0, 0) waterline midships.
 
 export const HULL_DIMS = {
-  loa: 80.0,
+  loa: 82.2,                // over the raked bow (the waterline and bulb stay inside 80 m)
   sternZ: 40.0,
   stemDeckZ: -39.8,
   stemWaterlineZ: -38.6,
@@ -99,8 +99,25 @@ export function getKeelY(z) {
  * Raked stem Z coordinate at a given height y.
  */
 export function getStemZAtY(y) {
-  const t = Math.max(0, Math.min(1, y / HULL_DIMS.forecastleStemY));
-  return HULL_DIMS.stemWaterlineZ + (HULL_DIMS.stemDeckZ - HULL_DIMS.stemWaterlineZ) * t;
+  if (y <= 0) return HULL_DIMS.stemWaterlineZ;
+  const t = y / BOW.peakY;                                   // the stem leans forward, a little more towards the top
+  return HULL_DIMS.stemWaterlineZ - BOW.rake * (0.72 * t + 0.28 * t * t);
+}
+
+// ---------- The high bow (Dec 2026, version 2.1) ----------
+// Red side plating goes up to getSideTopY(z). Above it sits the white sloping cap (forward.js).
+export const BOW = { rake: 3.6, peakY: 11.2, sideTopY: 10.4, blockAftZ: -8.0, recessTopY: 7.6, recessAftZ: 0.0 };
+export function getSideTopY(z) {
+  const t = Math.max(0, Math.min(1, (-16 - z) / (42.2 - 16)));
+  return BOW.sideTopY + (BOW.peakY - BOW.sideTopY) * t * t;
+}
+// Half-breadth above the water. Every waterline has its own stem and its own fullness: fine at the
+// sea, fuller and wider at the top. That difference IS the flare that throws the waves aside.
+function flaredHalfBreadth(z, y) {
+  const u = Math.min(1, y / BOW.peakY), z0 = HULL_DIMS.parallelStartZ - 5 * u, stem = getStemZAtY(y);
+  if (z >= z0) return HULL_DIMS.halfBeam;
+  const s = Math.min(1, (z0 - z) / (z0 - stem));
+  return HULL_DIMS.halfBeam * Math.pow(Math.max(0, 1 - Math.pow(s, 2.4 + 0.5 * u)), 0.65 - 0.07 * u);
 }
 
 /**
@@ -214,16 +231,18 @@ export function getHalfBreadthAt(z, y) {
     x = xBot + (Math.max(0.03, wlHalfB) - xBot) * Math.pow(u, 1 / vExponent);
   } else {
     // ...and above the water it flares out from the waterline to the deck half-breadth
-    const u = Math.max(0, Math.min(1, y / Math.max(0.1, deckY)));
-    const xTop = Math.max(wlHalfB, getDeckHalfBeam(z)) * sternFlare;
-    x = wlHalfB + (xTop - wlHalfB) * Math.pow(u, 0.8);
-    if (y > deckY) x = xTop;                          // bulwark: straight up from the deck edge
+    if (z < HULL_DIMS.parallelStartZ) x = flaredHalfBreadth(z, y);
+    else {
+      const u = Math.max(0, Math.min(1, y / Math.max(0.1, deckY)));
+      x = wlHalfB + (wlHalfB * sternFlare - wlHalfB) * Math.pow(u, 0.8);
+    }
   }
 
   const stemZ = getStemZAtY(y);
   if (z < stemZ + 1.8) {
     const edgeT = Math.max(0, Math.min(1, (z - (stemZ - 0.25)) / 2.05));
-    x *= Math.pow(edgeT, 1.45);
+    const sharp = Math.pow(edgeT, 1.45), k = Math.max(0, Math.min(1, y / 3));
+    x *= sharp + (1 - sharp) * k * k * (3 - 2 * k);     // the sharp cutwater softens into a rounded stem higher up
   }
 
   return Math.max(0.002, x);

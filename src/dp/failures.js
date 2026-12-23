@@ -10,7 +10,8 @@
 //   Trip a generator         one generator stops: its bus has less power
 //   DGPS 1 drifts            its position slowly walks away (should be voted out)
 //   Gyro 2 freezes           it repeats the same heading (should be voted out)
-//   Wind sensor 1 reads 0    a dead anemometer (the pair disagrees)
+//   Wind sensor 1 reads 0    a dead anemometer (the other two outvote it)
+//   MRU 2 freezes            it repeats the same roll and pitch (outvoted)
 //   All references lost      DGPS 1 + 2, Fanbeam, CyScan and HPR give nothing
 //   Satellite outage         both DGPS lost at once (one cause: GNSS / correction signal)
 //   Bad visibility           both lasers (Fanbeam + CyScan) lost: fog, heavy rain, something in the way
@@ -50,6 +51,7 @@ export function createFailures({ model, power, sensors, log }) {
   const dgps1Drift = (on) => sensorFault('dgps1Drift', 'dgps1', 'drift', on, 'DGPS 1 drifting slowly');
   const gyro2Freeze = (on) => sensorFault('gyro2Freeze', 'gyro2', 'frozen', on, 'Gyro 2 frozen');
   const wind1Zero = (on) => sensorFault('wind1Zero', 'anemo1', 'zero', on, 'Wind sensor 1 reading zero');
+  const mru2Freeze = (on) => sensorFault('mru2Freeze', 'mru2', 'frozen', on, 'MRU 2 frozen');
   function allRefsLost(on) {
     for (const n of REFS) sensors.setFault(n, on ? 'off' : 'ok');
     set('allRefsLost', on, 'All position references lost');
@@ -78,5 +80,5 @@ export function createFailures({ model, power, sensors, log }) {
     log.add('DRILL', 'RESET ALL: thrusters, power and sensors back to normal');
   }
 
-  return { active, tripThruster, blackout, tripGenerator, dgps1Drift, gyro2Freeze, wind1Zero, allRefsLost, gnssOutage, laserVisibility, hprLost, cyscanDrift, driveOff, resetAll };
+  return { active, tripThruster, blackout, tripGenerator, dgps1Drift, gyro2Freeze, wind1Zero, mru2Freeze, allRefsLost, gnssOutage, laserVisibility, hprLost, cyscanDrift, driveOff, resetAll };
 }

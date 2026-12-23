@@ -1,33 +1,21 @@
 import * as THREE from 'three';
-import { createAccommodation } from './accommodation.js';
-import { createBridge } from './bridge.js';
-import { addAccommodationDetails } from './accommodationDetails.js';
-import { addBridgeDetails } from './bridgeDetails.js';
-import { addMonkeyIsland } from './monkeyIsland.js';
+import { shipPaints } from '../../utils/kit.js';
+import { buildBow } from './bow.js';
+import { buildHouse } from './house.js';
+import { buildWheelhouse } from './wheelhouse.js';
+import { buildBridgeInterior } from './bridgeInterior.js';
+import { addMast } from './mast.js';
 
-/**
- * Creates the 'superstructure' group with accommodation, deckhouse,
- * wheelhouse/bridge, floodlight markers, and accommodation/bridge/monkey-island details.
- */
+// Everything above the hull plating, built with the parts kit in kit.js (version 2.1, 23 Dec 2026):
+//   bow.js             white cap over the bow, foremast, side windows, anchors
+//   house.js           aft wall, deckhouses, green decks, stairs
+//   wheelhouse.js      the eight-sided bridge seen from outside
+//   bridgeInterior.js  the bridge from inside, with the DP desks and live screens
+//   mast.js            bridge roof, mast house, main mast, radars, aerials, domes, funnel
 export function createSuperstructure() {
-  const group = new THREE.Group();
+  const group = new THREE.Group(), M = shipPaints();
   group.name = 'superstructure';
-
-  const floodlightPort = new THREE.Object3D();
-  floodlightPort.name = 'floodlightPort';
-  floodlightPort.position.set(-5.8, 13.0, -8.2);
-  group.add(floodlightPort);
-
-  const floodlightStbd = new THREE.Object3D();
-  floodlightStbd.name = 'floodlightStbd';
-  floodlightStbd.position.set(5.8, 13.0, -8.2);
-  group.add(floodlightStbd);
-
-  group.add(createAccommodation());
-  group.add(createBridge());
-  addAccommodationDetails(group);
-  addBridgeDetails(group);
-  addMonkeyIsland(group);
-
+  group.add(buildBow(M), buildHouse(M), buildWheelhouse(M), buildBridgeInterior());
+  addMast(group, M);
   return group;
 }

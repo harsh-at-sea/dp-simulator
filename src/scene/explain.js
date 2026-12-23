@@ -1,0 +1,53 @@
+// =============================================================
+// explain.js — "Guides": simple drawings in the 3D world that show what the DP
+// is doing. No real ship has them; they are here for the visitor.
+//
+//   ring         a 50 m compass circle on the water round her spot
+//   red lines    the Fanbeam and CyScan lasers to their targets on the rig,
+//                shown only while the DP really uses them
+//   green jets   the water each thruster throws out. Longer = harder.
+//                The ship is pushed the OTHER way.
+//   blue line    the sound beam of the HPR to the seabed (seen under water)
+// =============================================================
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { nedToWorld } from '../utils/coords.js';
+
+const R = 50, N = 144, LIFT = 0.45, UP = new THREE.Vector3(0, 1, 0);
+const paint = (o = {}) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, ...o });
+function picture(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+
+export function createExplain(scene, ship) {
+  const g = new THREE.Group(); g.name = 'guides'; g.visible = false; scene.add(g); const mats = [], mat = (hex, o) => { const m = paint(o); m.userData.hue = new THREE.Color(hex); mats.push(m); return m; };
+  // ---------- Ring: a flat band that rides on the waves ----------
+  const strip = (count, material) => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 6), 3)); b.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 4), 2)); const ix = []; for (let i = 0; i < count - 1; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); b.setIndex(ix); for (let i = 0; i < count; i++) { b.attributes.uv.setXY(i * 2, 0, i / (count - 1)); b.attributes.uv.setXY(i * 2 + 1, 1, i / (count - 1)); } const m = new THREE.Mesh(b, material); m.frustumCulled = false; m.renderOrder = 5; m.layers.set(1); g.add(m); return m; };
+  const ringTex = picture(64, 4096, (c) => { c.fillStyle = 'rgba(255,255,255,.95)'; c.fillRect(48, 0, 12, 4096); for (let d = 0; d < 36; d++) { const y = (d / 36) * 4096, w = d % 9 === 0 ? 14 : d % 3 === 0 ? 9 : 5, x = d % 3 === 0 ? 4 : 26; c.fillRect(x, y - w / 2, 48 - x, w); if (y === 0) c.fillRect(x, 4096 - w / 2, 48 - x, w); } });
+  const ring = strip(N + 1, mat(0xffffff, { map: ringTex, opacity: 0.8 }));
+  const letters = ['N', 'E', 'S', 'W'].map((t) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), mat(0xffffff, { opacity: 0.92, map: picture(128, 128, (c) => { c.fillStyle = '#fff'; c.font = '700 112px Barlow, "Segoe UI", Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 64, 70); }) })); m.rotation.x = -Math.PI / 2; m.renderOrder = 5; m.layers.set(1); g.add(m); return m; });
+  // ---------- Beams ----------
+  const beam = (hex, r) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 8, 1, true), mat(hex, { opacity: 0.85, blending: THREE.AdditiveBlending })); m.renderOrder = 6; m.layers.set(1); g.add(m); return m; };
+  const P = CONFIG.platform, S = CONFIG.sensors, target = (t) => nedToWorld(P.north + t.northOffset, P.east + t.eastOffset, t.up);
+  const beams = [['fanbeam', beam(0xff2a1a, 0.09), target(CONFIG.fanbeamTarget)], ['cyscan', beam(0xff2a1a, 0.09), target(CONFIG.cyscanTarget)], ['hpr', beam(0x35c8ff, 0.12), nedToWorld(CONFIG.hprTransponder.north, CONFIG.hprTransponder.east, -100)]], a = new THREE.Vector3(), d = new THREE.Vector3();
+  beams[2][2].y = 1 - CONFIG.environment.waterDepth;
+  // ---------- Thruster jets ----------
+  const jetTex = picture(128, 256, (c) => { const im = c.createImageData(128, 256); for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const v = y / 255, h = Math.abs(x / 127 - 0.5) * 2, edge = Math.max(0, 1 - h ** 2.2), len = Math.min(1, v * 14) * (1 - v) ** 1.1, streak = 0.78 + 0.22 * Math.sin(x * 0.55) * Math.sin(x * 0.21 + 1); im.data.set([255, 255, 255, 255 * edge * len * streak], (y * 128 + x) * 4); } c.putImageData(im, 0, 0); }); jetTex.flipY = false;
+  const jets = {}, SEG = 9;
+  let on = true;
+  return {
+    toggle(v = !on) { on = v; return on; }, get on() { return on; },
+    // gain = lamp brightness for this exposure; elevation(x, z) = height of the sea there
+    update(s, emitters, elevation, gain, hidden) {
+      g.visible = on && !hidden; if (!g.visible) return;
+      for (const m of mats) m.color.copy(m.userData.hue).multiplyScalar(gain * (m.blending === THREE.AdditiveBlending ? 3 : 1.6));
+      const auto = s.mode === 'AUTO', cx = auto ? s.dp.setpoint.east : ship.position.x, cz = auto ? -s.dp.setpoint.north : ship.position.z, p = ring.geometry.attributes.position;
+      for (let i = 0; i <= N; i++) { const q = (i / N) * 2 * Math.PI, x = Math.sin(q), z = -Math.cos(q), y = elevation(cx + x * R, cz + z * R) + LIFT; p.setXYZ(i * 2, cx + x * (R - 3.4), y, cz + z * (R - 3.4)); p.setXYZ(i * 2 + 1, cx + x * R, y, cz + z * R); } p.needsUpdate = true;
+      letters.forEach((m, i) => { const q = (i * Math.PI) / 2, x = cx + Math.sin(q) * (R + 5.5), z = cz - Math.cos(q) * (R + 5.5); m.position.set(x, elevation(x, z) + LIFT + 0.3, z); });
+      for (const [name, m, to] of beams) { const r = s.refs.find((q) => q.name === name); m.visible = !!r && r.weight > 0; if (!m.visible) continue; const c = S[name]; a.set(c.y, -c.z, -c.x); ship.localToWorld(a); d.subVectors(to, a); const L = d.length(); m.position.copy(a).addScaledVector(d, 0.5); m.scale.set(1, L, 1); m.quaternion.setFromUnitVectors(UP, d.normalize()); }
+      for (const e of emitters) {
+        const t = s.thrusters.find((q) => q.name === e.key); if (!t) continue; const j = (jets[e.key] ||= strip(SEG, mat(0x3dff86, { map: jetTex, opacity: 0.8 }))), f = Math.min(1, Math.abs(t.thrust) / t.max); j.visible = f > 0.03 && e.strength > 0.01; if (!j.visible) continue;
+        const L = 5 + f * 30, h = Math.hypot(e.dir.x, e.dir.z) || 1, dx = e.dir.x / h, dz = e.dir.z / h, q = j.geometry.attributes.position;
+        for (let i = 0; i < SEG; i++) { const v = i / (SEG - 1), w = 1.1 + v * (2 + f * 2.4), x = e.pos.x + dx * L * v, z = e.pos.z + dz * L * v, y = elevation(x, z) + LIFT + 0.1; q.setXYZ(i * 2, x - dz * w, y, z + dx * w); q.setXYZ(i * 2 + 1, x + dz * w, y, z - dx * w); } q.needsUpdate = true;
+      }
+    },
+  };
+}

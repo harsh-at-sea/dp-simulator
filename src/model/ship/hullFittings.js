@@ -83,7 +83,7 @@ function buildVerticalFenderPairs(mats) {
     for (const zc of zCenters) {
       for (const dz of [-pairOffset, pairOffset]) {
         const z = zc + dz;
-        const yTop = getDeckY(z) + getBulwarkHeight(z);
+        const yTop = z < HULL_DIMS.forecastleStepZ ? 5.0 : getDeckY(z) + getBulwarkHeight(z);
         const pts = [];
         const steps = 12;
         for (let i = 0; i <= steps; i++) {
@@ -101,77 +101,6 @@ function buildVerticalFenderPairs(mats) {
         group.add(tube);
       }
     }
-  }
-
-  return group;
-}
-
-/**
- * 3. Anchor pockets (z = -35.2, y = +3.4): recessed pocket with stockless anchor
- *    (shank, crown, two flukes, shackle) + straight internal hawse pipe slanting
- *    up and inboard to a deck-level hawse collar on the forecastle deck.
- */
-function buildAnchorPocketsAndHawse(mats) {
-  const group = new THREE.Group();
-  group.name = 'anchorPockets';
-
-  const zPocket = -35.2;
-  const yPocket = 3.4;
-
-  for (const side of [-1, 1]) {
-    const xShell = side * getHalfBreadthAt(zPocket, yPocket);
-    const pocketGroup = new THREE.Group();
-    pocketGroup.position.set(xShell, yPocket, zPocket);
-    pocketGroup.rotation.y = side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-
-    // Dark recessed pocket housing
-    const recess = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.58, 0.36), mats.wireRope);
-    recess.position.set(0, 0, -0.14);
-    pocketGroup.add(recess);
-
-    // Stockless anchor: shank, crown, two flukes, shackle
-    const shank = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.38, 0.16), mats.darkSteel);
-    shank.position.set(0, 0.14, 0.03);
-    const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.04, 8, 14), mats.darkSteel);
-    shackle.position.set(0, 0.88, 0.03);
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.24, 0.22), mats.darkSteel);
-    crown.position.set(0, -0.54, 0.05);
-    const flukeGeom = new THREE.BoxGeometry(0.3, 0.62, 0.12);
-    const flukeL = new THREE.Mesh(flukeGeom, mats.darkSteel);
-    flukeL.position.set(-0.44, -0.34, 0.07);
-    flukeL.rotation.z = 0.26;
-    const flukeR = new THREE.Mesh(flukeGeom, mats.darkSteel);
-    flukeR.position.set(0.44, -0.34, 0.07);
-    flukeR.rotation.z = -0.26;
-    pocketGroup.add(shank, shackle, crown, flukeL, flukeR);
-
-    // Straight internal hawse pipe from pocket back (-Z in pocketGroup local frame) up to deck
-    // Claude fix: in this turned group local -Z points INBOARD and local x = -side points AFT.
-    // (The original aimed the pipe to local +Z = outboard, so it ran up the outside of the hull.)
-    const deckTopY = getDeckY(zPocket + 1.5) + 0.06;
-    const startPt = new THREE.Vector3(0, 0.45, -0.28);
-    const endPt = new THREE.Vector3(-side * 1.5, deckTopY - yPocket, -2.2); // 1.5 m aft, 2.2 m inboard, GUESS
-    const spanVec = new THREE.Vector3().subVectors(endPt, startPt);
-    const spanLen = spanVec.length();
-
-    const pipeGeom = new THREE.CylinderGeometry(0.31, 0.31, spanLen, 16, 1, true);
-    const pipeMesh = new THREE.Mesh(pipeGeom, mats.darkSteel);
-    pipeMesh.position.copy(startPt).addScaledVector(spanVec, 0.5);
-    pipeMesh.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      spanVec.clone().normalize()
-    );
-    pocketGroup.add(pipeMesh);
-
-    // Deck-level hawse collar on forecastle deck
-    const collar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.45, 0.52, 0.16, 18),
-      mats.darkSteel
-    );
-    collar.position.copy(endPt).add(new THREE.Vector3(0, 0.06, 0));
-    pocketGroup.add(collar);
-
-    group.add(pocketGroup);
   }
 
   return group;
@@ -288,7 +217,7 @@ function buildFreeingPorts(mats) {
   const portW = 0.9;
   const parts = [];
 
-  for (let z = HULL_DIMS.sternZ - 4.0; z >= HULL_DIMS.forecastleStepZ + 3.0; z -= 4.0) {
+  for (let z = HULL_DIMS.sternZ - 4.0; z > 5.0; z -= 4.0) {        // stops before the RESCUE ZONE board
     for (const side of [-1, 1]) {
       const xOuter = side * (getHalfBreadthAt(z, HULL_DIMS.cargoDeckY) - 0.02);
       const yBottom = HULL_DIMS.cargoDeckY;
@@ -328,7 +257,6 @@ function buildMooringFittings(mats) {
 
   const clusters = [
     { z: 34.0, y: HULL_DIMS.cargoDeckY },
-    { z: -30.0, y: getDeckY(-30.0) },
   ];
 
   for (const side of [-1, 1]) {
@@ -366,7 +294,6 @@ function buildMooringFittings(mats) {
 export function addHullFittings(hull, mats) {
   hull.add(buildHorizontalFenderBelt(mats));
   hull.add(buildVerticalFenderPairs(mats));
-  hull.add(buildAnchorPocketsAndHawse(mats));
   hull.add(buildSternRoller(mats));
   hull.add(buildBulwarkStays(mats));
   hull.add(buildFreeingPorts(mats));

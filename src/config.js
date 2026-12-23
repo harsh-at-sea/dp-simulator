@@ -11,6 +11,7 @@ export const CONFIG = {
   sim: {
     physicsHz: 50,        // fixed physics step rate (Hz) -> dt = 0.02 s
     dpHz: 10,             // DP controller rate (Hz) — used from Level 9
+    snapshotHz: 30,       // how often the simulator sends its state to the 3D view and the console
     maxFrameTime: 0.25,   // s, cap one frame's time so a paused tab does not cause thousands of steps
   },
 
@@ -23,9 +24,7 @@ export const CONFIG = {
     beam: 18,                 // m, moulded breadth
     draught: 6,               // m, keel to waterline
     depthToMainDeck: 8.0,     // m, keel to cargo deck aft (gives 2.0 m freeboard aft)
-    displacementTonnes: 5000, // t, model value from the brief. The hull shape below actually displaces more:
-                              //   the real value is calculated from the hull and printed in the Chrome console.
-                              //   Level 5 physics should use the calculated value.
+    displacementTonnes: 6540, // t. Calculated from the 3D hull lines (volume under water x 1.025). The first brief guessed 5,000 t.
     start: {
       north: 0,               // m, start position North of origin
       east: 0,                // m, start position East of origin
@@ -109,41 +108,46 @@ export const CONFIG = {
   // ---------- DP sensors and their positions (Level 3 draws them, Level 8 uses the positions) ----------
   // Ship axes: x fwd of midships, y to starboard, z DOWN from the waterline (so above water z < 0).
   sensors: {
-    // Positions = the markers on the MV AEMA mast (src/model/ship/mastTower.js, monkeyIsland.js), 20 Dec 2026
-    dgps1:  { x: 21.0, y: -3.3, z: -28.85, label: 'DGPS 1' },    // GNSS antenna on the port end of the top platform
-    dgps2:  { x: 21.0, y:  3.3, z: -28.85, label: 'DGPS 2' },    // GNSS antenna on the starboard end
-    anemo1: { x: 21.0, y: -1.7, z: -29.9, label: 'Wind sensor 1' }, // on the mast top, port
-    anemo2: { x: 21.0, y:  1.7, z: -29.9, label: 'Wind sensor 2' }, // on the mast top, starboard
-    fanbeam: { x: 30.0, y: 0.0, z: -18.25, label: 'Fanbeam laser' }, // on its pedestal at the front of the bridge roof
-    cyscan: { x: 29.6, y: 2.6, z: -17.9, label: 'CyScan laser' },     // spinning laser head, bridge roof front, starboard of the Fanbeam
+    // The mast and the bridge roof (src/model/ship/mast.js) are built from these positions
+    dgps1:  { x: 21.6, y: -1.45, z: -31.0, label: 'DGPS 1' },    // GNSS antenna in the mast's top cage, port
+    dgps2:  { x: 21.6, y:  1.45, z: -31.0, label: 'DGPS 2' },    // GNSS antenna in the top cage, starboard
+    anemo1: { x: 21.0, y: -2.9, z: -30.9, label: 'Wind sensor 1' }, // on an arm outside the top cage, port
+    anemo2: { x: 21.0, y:  2.9, z: -30.9, label: 'Wind sensor 2' }, // the same, starboard
+    anemo3: { x: 22.7, y:  0.9, z: -30.5, label: 'Wind sensor 3' }, // on a pole at the front of the top cage
+    fanbeam: { x: 28.5, y: 0.0, z: -18.7, label: 'Fanbeam laser' }, // on its pedestal at the front of the bridge roof
+    cyscan: { x: 27.6, y: 2.0, z: -18.5, label: 'CyScan laser' },     // spinning laser head, bridge roof front, starboard of the Fanbeam
     hpr: { x: 10.0, y: 0.0, z: 7.5, label: 'HPR transducer' },        // on its pole lowered 1.5 m below the keel, forward of midships
     gyro1:  { x: 18.5, y: -1.5, z: -11.5, label: 'Gyro 1' },     // in the gyro room under the bridge
     gyro2:  { x: 18.5, y:  0.0, z: -11.5, label: 'Gyro 2' },
     gyro3:  { x: 18.5, y:  1.5, z: -11.5, label: 'Gyro 3' },
     mru1:   { x: 0.0, y: -1.0, z: 1.0, label: 'MRU 1' },         // near the centre of motion, inside the hull
     mru2:   { x: 0.0, y:  1.0, z: 1.0, label: 'MRU 2' },
-    radar1: { x: 23.2, y: 0.0, z: -25.2, label: 'Radar 1 (X-band)' },   // middle mast platform
-    radar2: { x: 23.7, y: 0.0, z: -22.25, label: 'Radar 2 (S-band)' },  // lower mast platform
+    mru3:   { x: 1.5, y:  0.0, z: 1.0, label: 'MRU 3' },
+    radar1: { x: 23.25, y: 0.0, z: -26.35, label: 'Radar 1 (X-band)' },   // middle mast platform
+    radar2: { x: 23.9, y: 0.0, z: -23.75, label: 'Radar 2 (S-band)' },  // lower mast platform
   },
 
   // ---------- DP controller (Level 9) ----------
   // Gains come from the ship's mass and a chosen "loop period" (how fast the DP pulls back):
-  //   Kp = mass x w^2,  Kd = 2 x 0.9 x mass x w - hull damping,  Ki = Kp / integral time,  w = 2 pi / period
-  // Masses: surge 5.5e6 kg, sway 9.0e6 kg, yaw 3.2e9 kg m2 (from config.physics).
+  //   Kp = mass x w^2,  Kd = 2 x 0.9 x mass x w - hull damping,  w = 2 pi / period
+  // The steady part (current, wave drift) is not an integral here: the Kalman filter estimates it as a force.
   dpController: {
     startGains: 'Normal',
     gainSets: {                // loop periods in seconds (longer = softer, less thruster work)
-      Relaxed: { posPeriod: 150, yawPeriod: 100, integralTime: 90 },
-      Normal:  { posPeriod: 100, yawPeriod: 70,  integralTime: 50 },
-      Tight:   { posPeriod: 65,  yawPeriod: 45,  integralTime: 35 },
+      Relaxed: { posPeriod: 150, yawPeriod: 100 },
+      Normal:  { posPeriod: 100, yawPeriod: 70 },
+      Tight:   { posPeriod: 65,  yawPeriod: 45 },
     },
     damping: 0.9,              // damping ratio of the position / heading loop (0.9 = no overshoot to speak of)
-    integralLimit: { X: 450, Y: 400, N: 15000 },   // kN, kN, kN·m: most the integral may ask for
+    biasLimit: { X: 450, Y: 420, N: 15000 },       // kN, kN, kN·m: most of the estimated unknown force the DP answers
     demandLimit: { X: 650, Y: 520, N: 18000 },     // kN, kN, kN·m: most the controller may ask for
     windFeedForward: 0.9,      // share of the estimated wind force answered at once (1 = all of it)
     windFilterSeconds: 2,      // s, smooth the measured wind a little before using it
     setpointSpeed: 0.3,        // m/s, the setpoint walks to a new position at this speed
     setpointTurnRate: 0.3,     // deg/s (18 deg/min), and turns at this rate. Real DP: 10-30 deg/min; this ship turns 30 deg/min at most
+    maxPullMetres: 10,         // m, an error bigger than this does not pull any harder
+    vaneRate: 0.12,            // deg/s, auto weathervane: how fast the bow is allowed to look for the weather
+    accelTime: 25,             // s, a planned move starts and stops softly over this time
     stepMetres: 10,            // m, size of the N/S/E/W setpoint buttons
     stepDeg: 10,               // deg, size of the heading buttons
     weatherFilterSeconds: 60,  // s, "head into weather" uses the average DP force over about a minute
@@ -308,8 +312,8 @@ export const CONFIG = {
     hpr: { rateHz: 1, noiseFraction: 0.003, minNoise: 0.15, thrustNoise: 1.0, seaNoise: 0.1,
            dropoutAtFullThrust: 0.15, dropoutPerHsAbove3: 0.03 },
     gyro: { rateHz: 10, noiseDeg: 0.1, offsetsDeg: [0.05, -0.08, 0.12] },   // three gyros, small different errors
-    wind: { rateHz: 2, speedNoiseKn: 0.4, dirNoiseDeg: 3, offsetsDeg: [1.5, -2.0] },
-    mru: { rateHz: 10, noiseDeg: 0.05, offsetsDeg: [0.03, -0.04] },
+    wind: { rateHz: 2, speedNoiseKn: 0.4, dirNoiseDeg: 3, offsetsDeg: [1.5, -2.0, 0.8] },
+    mru: { rateHz: 10, noiseDeg: 0.05, offsetsDeg: [0.03, -0.04, 0.02] },
     faultJumpM: 10,           // m, size of a test "jump" fault on a position reference
     faultJumpDeg: 5,          // deg, size of a test "jump" fault on a gyro / MRU / wind sensor
     faultDriftPerS: 0.15,     // m/s (or deg/s), how fast a test "drift" fault grows
@@ -326,10 +330,13 @@ export const CONFIG = {
     windLimitKn: 5,           // kn, anemometers further apart than this disagree
     windLimitDeg: 20,         // deg
   },
-  estimator: {
-    accelNoise: 0.03,         // m/s^2, how much the ship's speed may change unseen (Kalman process noise)
-    yawAccelNoiseDeg: 0.05,   // deg/s^2
-    deadReckoningSeconds: 30, // s, keep estimating without any position reference this long, then POSITION LOST
+  estimator: {                // 15-state Kalman filter, src/dp/estimator.js. Noise values are tuned GUESSES
+    speedNoise: 0.012,        // m/s per sqrt(s), how much the model may be wrong about the speed
+    yawNoiseDeg: 0.008,       // deg/s per sqrt(s)
+    biasNoise: [3.0, 3.6, 60],// kN, kN, kN·m per sqrt(s): how fast the unknown force (current, waves, model error) may change
+    waveDamping: 0.12,        // width of the wave filter around the measured wave period
+    gyroNoiseDeg: 0.08,       // deg
+    deadReckoningSeconds: 60, // s, the ship model carries on alone this long, then POSITION LOST
   },
 
   // ---------- CyScan prism target and HPR seabed transponder (21 Dec 2026, taut wire removed) ----------
@@ -355,13 +362,13 @@ export const CONFIG = {
   // Ship axes: x forward of midships, y to starboard, z below the waterline (all metres, GUESSES).
   // maxRpm = propeller speed at 100 % (GUESSES, typical for these sizes).
   thrusters: {
-    bowTunnel1: { x: 30.0, z: 3.8, diameter: 1.9, maxRpm: 300, label: 'Bow tunnel 1',
+    bowTunnel1: { x: 30.0, z: 2.9, diameter: 1.9, maxRpm: 300, label: 'Bow tunnel 1',
                   type: 'tunnel', y: 0, maxThrust: 110, bus: 'A' },   // forward bow tunnel, 110 kN, bus A
-    bowTunnel2: { x: 27.0, z: 3.8, diameter: 1.9, maxRpm: 300, label: 'Bow tunnel 2',
+    bowTunnel2: { x: 27.0, z: 2.9, diameter: 1.9, maxRpm: 300, label: 'Bow tunnel 2',
                   type: 'tunnel', y: 0, maxThrust: 110, bus: 'B' },   // aft bow tunnel, 110 kN, bus B
-    sternAzimuthPort: { x: -36.0, y: -5.0, maxRpm: 220, label: 'Azimuth port',
+    sternAzimuthPort: { x: -36.0, y: -5.0, z: 4.4, maxRpm: 220, label: 'Azimuth port',
                   type: 'azimuth', maxThrust: 300, bus: 'A' },        // port stern azimuth pod, 300 kN, bus A
-    sternAzimuthStbd: { x: -36.0, y: 5.0, maxRpm: 220, label: 'Azimuth stbd',
+    sternAzimuthStbd: { x: -36.0, y: 5.0, z: 4.4, maxRpm: 220, label: 'Azimuth stbd',
                   type: 'azimuth', maxThrust: 300, bus: 'B' },        // starboard stern azimuth pod, 300 kN, bus B
   },
 
@@ -369,6 +376,11 @@ export const CONFIG = {
   thrusterModel: {
     thrustRampPercentPerS: 20, // %/s, thrust changes 0 -> 100 % in about 5 s
     slewRateDegPerS: 10,       // deg/s, azimuth turning speed
+    // Losses: a propeller never gives its catalogue thrust at sea (all GUESS, shapes from DP handbooks)
+    tunnelSpeedLoss: 0.35,     // tunnel thrust falls when water streams past the openings: 1 / (1 + 0.35 v^2)
+    inflowLoss: 0.05,          // azimuth thrust falls 5 % for each m/s of water already running with the jet
+    wakeHalfAngleDeg: 14,      // width of the jet: a pod standing in the other pod's jet loses up to 55 %
+    ventilationDepth: 1.5,     // propeller closer to the surface than 1.5 radii sucks air and loses grip
     reduceThrustWhileTurning: true, // azimuth thrust x cos(angle error): no pushing the wrong way while turning
   },
   allocation: {
@@ -380,11 +392,84 @@ export const CONFIG = {
     effortPenalty: 0.002,      // small cost on thrust, so the 300 kN pods do more than the 110 kN tunnels
   },
 
+  // ---------- The sea (V2): a real wave spectrum, see src/sim/seaState.js ----------
+  sea: {
+    seed: 20270,               // any number; the same number always gives the same sea
+    periodFactor: 4.2,         // peak period Tp = 4.2 x sqrt(Hs): Hs 3 m -> 7.3 s (typical wind sea)
+    jonswapGamma: 2.6,         // how peaked the spectrum is (3.3 = JONSWAP average, 1 = fully grown sea)
+    spreading: 9,              // how well the main waves line up with the wind (bigger = longer crests)
+    spreadingMin: 1.2,         // the short waves run in many directions
+    changeSeconds: 25,         // s, the sea builds up or dies down over this time after a weather change
+    physicsGrid: 256,          // grid of the big patch (drawing and physics must use the same)
+    physicsWaves: 220,         // the ship's motion uses the 220 strongest waves (over 95 % of the energy)
+    // Three square patches of water, repeated side by side. kMin / kMax = which wavenumbers each one draws
+    // (wavelength = 2 pi / k), so no wave is drawn twice. The sizes do not divide each other, which hides repetition.
+    cascades: [
+      { size: 620,  kMin: 0,    kMax: 0.42, choppiness: 1.25 },   // 15 m to 600 m long: swell and wind sea
+      { size: 97,   kMin: 0.42, kMax: 2.8,  choppiness: 1.15 },    // 2.2 m to 15 m: chop
+      { size: 14.7, kMin: 2.8,  kMax: 54,   choppiness: 0.85 },   // down to 12 cm: ripples
+    ],
+  },
+
+  // ---------- Sky and light (V2, src/world/skyDome.js). All look values are GUESSES tuned by eye ----------
+  skyLook: {
+    panoramaWidth: 2048,       // px, size of the painted sky picture (height is half of it)
+    strips: 48,                // the sky is painted in this many strips, one per frame
+    fadeSeconds: 6,            // s, a new sky fades over the old one
+    restSeconds: 0.5,          // s, pause before painting the next one
+    weatherChangeSeconds: 9,   // s, how quickly the clouds follow a weather change
+    sunPower: 22,              // brightness of the sun above the air (model units)
+    sunOnSurface: 0.85,        // share of it used for the direct light on ship and sea
+    moonPower: 0.10,
+    moon: { elev: 34, az: 130 },
+    times: {                   // sun elevation and bearing (deg), night 0..1
+      Day:   { elev: 32, az: 215, night: 0 },
+      Dusk:  { elev: 4.5, az: 262, night: 0 },
+      Night: { elev: -14, az: 280, night: 1 },
+    },
+    // x = how bad the weather is (0 calm .. 1 North Sea storm)
+    weather: [
+      { x: 0,    cover: 0.30, dark: 0.00, type: 0.25, cirrus: 0.7, haze: 0.8 },
+      { x: 0.25, cover: 0.46, dark: 0.05, type: 0.45, cirrus: 0.6, haze: 1.1 },
+      { x: 0.56, cover: 0.74, dark: 0.45, type: 0.70, cirrus: 0.3, haze: 1.9 },
+      { x: 1,    cover: 0.98, dark: 0.95, type: 0.90, cirrus: 0.0, haze: 3.2 },
+    ],
+  },
+
+  exposure: { key: 1.15, floor: 0.055, adapt: 0.72 },   // like a camera: opens up in the dark, but dark stays darker than day
+  shadow: { half: 135 },       // m, half-width of the square around ship and rig that gets sun shadows
+  // ---------- Picture quality. Each step down is cheaper for the graphics card ----------
+  quality: {
+    start: 'High',            // steps down by itself if the picture runs below 24 per second for a while
+    Low:    { pixelRatio: 0.7, msaa: 0, ao: false, mirror: 0,   shadow: 1024, rain: 1500 },
+    Medium: { pixelRatio: 1,   msaa: 2, ao: true,  mirror: 0.4, shadow: 2048, rain: 4000 },
+    High:   { pixelRatio: 1,   msaa: 4, ao: true,  mirror: 0.6, shadow: 4096, rain: 8000 },
+  },
+
+  // ---------- Look of the water (V2, src/world/ocean.js) ----------
+  seaLook: {
+    tileCells: 32,             // each water tile is 32 x 32 squares
+    levels: 9,                 // tile sizes double 9 times, small near the eye, big at the horizon
+    smallestTile: 24,          // m -> 0.75 m between points close to the camera
+    detailRange: 2.6,          // a tile splits when the camera is closer than 2.6 x its size
+    body: [0.0042, 0.0180, 0.0250],     // colour of light coming back out of deep North Sea water
+    scatter: [0.020, 0.105, 0.098],     // green glow of sunlight through thin crests
+    foam: {                    // per patch (big, medium, ripples)
+maxCover: 0.20,         // at most this share of the sea is white (storm)
+      freshShare: 0.45,       // share of that cover which is breaking right now; the rest is older foam fading away
+      breakAt: [1.0, 1.0, 3], // per patch (big, medium, ripples): 1 = breaks when the wind says so, 3 = practically never
+      gain:  [1.6, 1.1, 1.0], // how quickly it turns fully white
+      decay: [0.22, 0.45, 2.0],         // 1/s, how fast it dissolves
+    },
+    hazeMetres: 11000,         // m, how far you can see on a clear day (haze makes it shorter)
+    foamTile: 7.5,             // m, size of the foam texture on the water
+    interactionSize: 240,      // m, square around the ship where wash, wake and hull foam are kept
+    interactionPixels: 1024,
+  },
+
   // ---------- Vessel physics (Level 5): 3 degrees of freedom (surge, sway, yaw) ----------
-  // All GUESSES / model values, tuned so the ship "feels" like a 5,000 t PSV.
+  // All GUESSES / model values, for an 80 m PSV of 6,540 t.
   physics: {
-    useHullDisplacement: false, // false = use vessel.displacementTonnes (5,000 t, the brief);
-                                // true  = use the 6,725 t that the 3D hull actually floats at
     addedMassSurge: 0.10,     // extra water dragged along going ahead/astern = 10 % of the ship's mass
     addedMassSway: 0.80,      // going sideways drags much more water = 80 % of the mass
     radiusOfGyration: 20,     // m, yaw inertia Iz = mass x 20^2 (about 25 % of the 80 m length)
@@ -468,10 +553,10 @@ export const CONFIG = {
   weather: {
     start: 'Moderate',        // preset used when the page opens
     presets: {
-      Calm:            { windKn: 4,  windFromDeg: 50, currentKn: 0.2, currentToDeg: 225, waveHs: 0.3, waveFromDeg: 50, gusts: false },
-      Moderate:        { windKn: 15, windFromDeg: 50, currentKn: 0.7, currentToDeg: 225, waveHs: 1.5, waveFromDeg: 45, gusts: true },
-      Rough:           { windKn: 30, windFromDeg: 50, currentKn: 1.5, currentToDeg: 225, waveHs: 3.0, waveFromDeg: 45, gusts: true },
-      'North Sea storm': { windKn: 50, windFromDeg: 50, currentKn: 2.0, currentToDeg: 225, waveHs: 6.0, waveFromDeg: 40, gusts: true },
+      Calm:            { windKn: 4,  windFromDeg: 25, currentKn: 0.2, currentToDeg: 205, waveHs: 0.3, waveFromDeg: 25, gusts: false },
+      Moderate:        { windKn: 15, windFromDeg: 25, currentKn: 0.7, currentToDeg: 205, waveHs: 1.5, waveFromDeg: 20, gusts: true },
+      Rough:           { windKn: 30, windFromDeg: 25, currentKn: 1.5, currentToDeg: 205, waveHs: 3.0, waveFromDeg: 20, gusts: true },
+      'North Sea storm': { windKn: 50, windFromDeg: 25, currentKn: 2.0, currentToDeg: 205, waveHs: 6.0, waveFromDeg: 15, gusts: true },
     },
     airDensity: 1.225,        // kg/m3
     waterDensity: 1025,       // kg/m3, sea water
@@ -489,11 +574,10 @@ export const CONFIG = {
     cn: 0.08,                 // yaw coefficient          (Fossen: 0.05 - 0.2)
     accommodationLever: 6,    // m, centre of the side area is this far FORWARD of midships
                               //    (tall accommodation forward), so a side wind also turns the bow
-    gustMax: 0.30,            // gusts up to +30 % of the mean wind
-    gustMin: -0.15,           // and lulls down to -15 %
-    gustTimeMin: 5,           // s, a gust lasts 5 ...
-    gustTimeMax: 20,          // ... to 20 s
-    gustDirectionDeg: 6,      // deg, the wind direction also wanders this much in gusts
+    turbulence: 0.13,         // gusts: spread of the wind speed around its mean (13 % is typical over open sea)
+    slowGustSeconds: 45,      // s, memory of the slow swings
+    quickGustSeconds: 5,      // s, memory of the quick gusts
+    directionWander: 4,       // deg, the wind direction wanders by about this much
   },
 
   // Current: the hull's water resistance (config.physics damping) acts on the speed
@@ -504,19 +588,15 @@ export const CONFIG = {
   current: {
     sideArea: 480,            // m2, underwater side area (80 m x 6 m)
     frontalArea: 110,         // m2, underwater frontal area (18 m x 6 m)
+    yawCoefficient: -0.03,    // current meeting the hull at an angle tries to turn it side-on (GUESS, small for a full PSV)
   },
 
-  // Waves: a few long-crested wave trains around the main direction (the same ones drawn on the sea)
+  // Second-order wave drift: F = (1/16) x rho x g x Hs^2 x length x coefficient (GUESS coefficients)
   waves: {
-    components: 5,            // number of wave trains added together
-    spreadDeg: 25,            // deg, directions spread either side of the main direction
-    periodFactor: 4.2,        // s, peak period Tp = 4.2 x sqrt(Hs)   (3 m -> 7.3 s, 6 m -> 10.3 s, GUESS)
-    // Slow wave drift force = (1/16) x rho x g x Hs^2 x length x coefficient (GUESS coefficients)
-    driftSurge: 0.15,         // x beam (18 m) for head/following seas
-    driftSway: 0.15,          // x length (80 m) for beam seas
-    driftYaw: 0.02,           // x length^2 for the yaw moment
-    driftSlowVary: 0.35,      // the drift force wanders +/- 35 % over about a minute
-    fadeRadius: 1500,         // m, waves fade out beyond this distance from the ship (sea mesh is coarser there)
+    driftSurge: 0.15,         // x beam, head and following seas
+    driftSway: 0.15,          // x length, beam seas
+    driftYaw: 0.02,           // x length^2
+    groupSeconds: 14,         // s, the push swells and fades with groups of big waves over about this time
   },
 
   // How the hull moves in waves: each motion is a spring-mass system driven by the waves
@@ -524,158 +604,14 @@ export const CONFIG = {
     heavePeriod: 6.0, heaveDamping: 0.35,  // s, natural period; damping ratio
     pitchPeriod: 6.0, pitchDamping: 0.30,
     rollPeriod: 9.0,  rollDamping: 0.18,   // roll: long period, lightly damped (ships roll the most)
+    rollSlope: 0.55,                       // the hull feels about half of the wave slope (bilge keels, draught)
+    horizontalShare: 0.85,                 // share of the water's to-and-fro movement the hull follows
     maxRollDeg: 25, maxPitchDeg: 10,       // safety limits for the picture
-  },
-
-  // ---------- Sun and sky ----------
-  sun: {
-    elevationDeg: 14,         // deg above horizon (low sun = long golden reflections)
-    azimuthDeg: 200,          // deg, bearing of the sun, clockwise from North
-    lightIntensity: 2.2,      // strength of the direct sunlight on objects
-    shadowMapSize: 2048,      // px, shadow detail (lower to 1024 on a weak GPU)
-    shadowArea: 60,           // m, half-size of the square around the ship where shadows are drawn
-  },
-  sky: {
-    turbidity: 8,             // haze in the air (2 = very clear, 20 = very hazy)
-    rayleigh: 1.6,            // blue scattering of the sky
-    mieCoefficient: 0.005,    // size of the bright glow around the sun
-    mieDirectionalG: 0.8,     // how tight that glow is
-    size: 15000,              // m, size of the sky dome box
-  },
-
-  // ---------- Sea surface (Three.js Water) ----------
-  sea: {
-    size: 12000,              // m, width of the sea plane (edge is hidden by fog)
-    reflectionTextureSize: 512, // px, reflection image size (raise to 1024 on a strong GPU)
-    waterColour: 0x002a3d,    // deep-sea blue-green
-    sunColour: 0xfff2dd,      // colour of the sun glitter
-    distortionScale: 3.7,     // how much the ripples bend the reflection
-    rippleScale: 3.0,         // bigger = smaller ripples (the "size" uniform of Water)
-    rippleSpeed: 0.6,         // how fast the ripple pattern moves
-    normalMapSize: 256,       // px, size of the ripple texture made in code
-    normalMapWaves: 70,       // number of little waves mixed into that texture
-  },
-
-  // ---------- Realistic Ocean (src/scene/ocean/) ----------
-  ocean: {
-    maxPhysicsWaves: 8,         // max physics trains passed from environment.js (uses 5)
-    maxChopWaves: 8,            // max visual-only short wind-chop trains
-    gerstnerSteepnessCap: 0.8,  // safety cap: sum(Q * k * a) <= 0.8 so crests never loop over
-    gerstnerQ: 0.55,            // base steepness share per physics train (0 = pure sine, 0.8 = sharp) // GUESS
-    chopMaxAmp: 0.4,            // m, hard cap on total chop height (also capped at 0.1 * Hs)
-    chopMinWindMs: 1.5,         // m/s, no wind chop below this speed // GUESS
-    chopFullWindMs: 18.0,       // m/s, chop reaches full strength here // GUESS
-    chopSpreadDeg: 38,          // deg, directional spread of chop waves around the wind // GUESS
-    normalMapSize: 256,         // px, procedural ripple normal map resolution
-    normalMapWaves: 70,         // sine ripples mixed into the base normal map
-    detailScaleA: 0.045,        // 1/m, coarse drifting ripple layer // GUESS
-    detailScaleB: 0.13,         // 1/m, medium drifting ripple layer // GUESS
-    detailScaleC: 0.34,         // 1/m, fine sun-sparkle ripple layer // GUESS
-    detailFadeDist: 1800,       // m, distance where fine normal maps fade out to hide tiling // GUESS
-    subsurfaceStrength: 0.42,   // strength of turquoise light shining through thin crests // GUESS
-    sunSpecPower: 220,          // sharpness of the sun glitter highlight // GUESS
-    sunSpecIntensity: 2.4,      // brightness of sun glitter sparkles // GUESS
-    fresnelBias: 0.02,          // Schlick Fresnel F0 for seawater (IOR 1.333)
-    fresnelPower: 5.0,          // Schlick Fresnel exponent
-    reflectionMix: 0.72,        // max planar reflection blend on High quality // GUESS
-    reflectionDistort: 0.045,   // UV distortion of planar reflection by wave normals // GUESS
-    outerRadius: 6000,          // m, flat outer horizon skirt extending into fog
-    // Foam and white horses (Gemini Reply 2)
-    foamBeaufortMinMs: 3.5,     // m/s, wind speed where whitecaps begin to appear // GUESS
-    foamBeaufortFullMs: 17.5,   // m/s, Bft 7+ full breaking sea state // GUESS
-    foamJacobianThresh: 0.72,   // Jacobian below this marks folding/breaking crests // GUESS
-    foamCrestRatio: 1.15,       // crest height / Hs*0.25 ratio for secondary whitecaps // GUESS
-    foamDecayRate: 0.14,        // 1/s, ~7 s decay rate after crest breaks (5-10 s range) // GUESS
-    foamAdvectScale: 0.45,      // m/s scale for foam drift with wind + current // GUESS
-    foamStreakMinMs: 13.9,      // m/s, Bft 7 threshold for long wind-aligned streaks
-    foamStreakStrength: 0.78,   // max intensity of storm foam streaks // GUESS
-    foamCellScaleA: 0.16,       // 1/m, coarse cellular foam tiling // GUESS
-    foamCellScaleB: 0.52,       // 1/m, fine lacy bubble foam tiling // GUESS
-    foamFlashBoost: 0.9,        // lightning flash lift on foam brightness // GUESS
-    // Hull-water interaction (Reply 3)
-    hullFoamWidth: 2.6,         // m, base contact foam band width around waterline (Claude: 1.4 was hidden under the flare) // GUESS
-    hullFoamStrength: 0.72,     // strength of churned waterline foam // GUESS
-    hullSlapRadius: 6.0,        // m, spread radius of hull-slap foam patches (4-8 m) // GUESS
-    hullSlapStrength: 0.55,     // intensity of hull-slap foam // GUESS
-    bowWaveMinSpeedMs: 0.5,     // m/s, relative water speed threshold for bow V-wave
-    bowWaveStrength: 0.85,      // intensity of bow wave at transit speed // GUESS
-    wakeHistoryCount: 64,       // samples in stern wake ring buffer (~60 s of track)
-    wakeSampleInterval: 0.95,   // s, seconds between stern ring-buffer samples // GUESS
-    wakeTrailLength: 150.0,     // m, decay distance of turbulent stern foam trail
-    wakeKelvinStrength: 0.32,   // subtle Kelvin arm strength (avoids doubling propWash.js) // GUESS
-    wakeTrailStrength: 0.28,    // subtle stern trail strength (avoids doubling propWash.js) // GUESS
-    cargoDeckClipY: 2.0,        // m, cargo deck height for below-deck hull clipping // GUESS
-    // Spray and splash particle pools (Reply 4)
-    splash: {
-      bowSlamPool: { Low: 220, Medium: 520, High: 1050 },     // max bow slam/mist particles // GUESS
-      sideSplashPool: { Low: 140, Medium: 340, High: 700 },   // max hull-side splash particles // GUESS
-      sternSplashPool: { Low: 80, Medium: 200, High: 420 },   // max transom/stern roller splash particles // GUESS
-      spindriftPool: { Low: 180, Medium: 450, High: 950 },    // max Bft 8+ spindrift particles // GUESS
-      sideStations: 12,                                       // waterline check points per hull side
-      bowRiseThresholdMs: 1.6,                                // m/s, bow slam trigger (matches spray.js)
-      bowMaxGapToDeck: 3.5,                                   // m, crest proximity to forecastle deck
-      sideRiseThresholdMs: 1.1,                               // m/s, hull-side wave rise trigger // GUESS
-      sternDeckHeight: 2.0,                                   // m, cargo deck height at transom
-      sternTriggerHs: 2.4,                                    // m, rough/storm transom splash onset // GUESS
-      spindriftMinWindMs: 17.0,                               // m/s, Bft 8+ spindrift onset
-      spindriftMaxCameraDist: 300.0,                          // m, camera-relative spindrift cap
-      gravity: 9.81,                                          // m/s^2, downward acceleration
-      windDrag: 0.45,                                         // 1/s, downwind acceleration coupling // GUESS
-      dayColor: 0xeef6fa,                                     // day droplet tint
-      nightColor: 0x3b4854,                                   // night droplet tint (no glow) // GUESS
-    },
-    // Sharp lacy foam & live quality budgets (Reply 5)
-    foamLaceEdgeLow: 0.30,      // lower smoothstep edge for crisper foam break-up (Claude: 0.42 removed almost all foam) // GUESS
-    foamLaceEdgeHigh: 0.48,     // upper smoothstep edge (narrower band = sharper edges) // GUESS
-    foamStreakEdgeLow: 0.40,    // Bft 7+ wind-streak threshold low edge // GUESS
-    foamStreakEdgeHigh: 0.62,   // Bft 7+ wind-streak threshold high edge // GUESS
-    foamBrightnessScale: 0.94,  // keeps foam crisp without brightening above ambient // GUESS
-    quality: {
-      Low: {
-        rings: [
-          { radius: 64,   step: 2.0 },
-          { radius: 256,  step: 8.0 },
-          { radius: 1500, step: 32.0 },
-        ],
-        chopCount: 4,
-        reflection: false,
-        reflectionSize: 256,
-        detailLayers: 2,
-        foamDetailScale: 0.75,
-        splashBudget: 620,
-      },
-      Medium: {
-        rings: [
-          { radius: 64,   step: 1.0 },
-          { radius: 256,  step: 4.0 },
-          { radius: 1500, step: 16.0 },
-        ],
-        chopCount: 6,
-        reflection: false,
-        reflectionSize: 256,
-        detailLayers: 3,
-        foamDetailScale: 1.0,
-        splashBudget: 1460,
-      },
-      High: {
-        rings: [
-          { radius: 64,   step: 0.5 },
-          { radius: 128,  step: 1.0 },
-          { radius: 384,  step: 4.0 },
-          { radius: 1500, step: 16.0 },
-        ],
-        chopCount: 8,
-        reflection: true,
-        reflectionSize: 512,
-        detailLayers: 3,
-        foamDetailScale: 1.25,
-        splashBudget: 3120,
-      },
-    },
   },
 
   // ---------- Gas flare flame on the platform (src/scene/flareFlame.js), visual only ----------
   flare: {
+    brightness: 9,            // the flame is far brighter than its surroundings (sky is about 2)
     flameParticles: 700,      // glowing puffs alive at once
     flameRate: 420,           // puffs per second out of the burner (at normal flow)
     flameLife: 1.1,           // s, how long a puff burns (x 0.6 .. 1.2)
@@ -695,20 +631,6 @@ export const CONFIG = {
     smokeEndSize: 14,         // m
     smokeOpacity: 0.14,
     glowSize: 30,             // m, glow round the flame (x 1.8 at night)
-  },
-
-  // ---------- Fog ----------
-  fog: {
-    colour: 0xaebfcc,         // hazy grey-blue at the horizon
-    near: 900,                // m, fog starts
-    far: 5500,                // m, fully foggy (hides the edge of the sea plane)
-  },
-  underwater: {
-    colour: 0x0b4a5c,         // blue-green water colour seen from below
-    near: 0.5,                // m, underwater fog starts
-    far: 75,                  // m, visibility underwater (GUESS: fairly clear open water)
-    surfaceColour: 0x6fc2d6,  // colour of the surface seen from below
-    surfaceOpacity: 0.75,
   },
 
   // ---------- Offshore platform (drilling + production, fixed steel jacket) ----------
@@ -738,9 +660,9 @@ export const CONFIG = {
   // Ship-relative offsets: forward (+ towards bow), starboard (+ to the right), up (+ above sea level).
   cameras: {
     fov: 55,                  // deg, vertical field of view
-    near: 0.3,                // m, nearest visible distance
-    far: 20000,               // m, farthest visible distance
-    orbit: { forward: -110, starboard: 90, up: 55, minDistance: 25, maxDistance: 1500 },
+    near: 0.4,                // m, nearest visible distance
+    far: 45000,               // m, farthest visible distance
+    orbit: { forward: -78, starboard: 82, up: 24, minDistance: 14, maxDistance: 1200 },
     bridge: { forward: 27.4, starboard: 0, up: 15.0, lookAhead: 300 }, // eye behind the forward bridge console
     bridgeAft: { forward: 9.8, starboard: 0, up: 15.3, lookAtForward: -12, lookAtUp: 0 }, // DPO at the aft DP console, looking down over the cargo deck
     dpConsole: { forward: 9.95, starboard: 0, up: 14.7, lookForward: 8.7, lookStarboard: 0, lookUp: 14.3 }, // behind the DP chair, looking at the live DP screens

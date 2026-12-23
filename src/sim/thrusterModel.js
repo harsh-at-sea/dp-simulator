@@ -57,6 +57,8 @@ export function createThrusterModel() {
     powerLimit: 1,                 // share of max thrust its bus can supply (power.js)
     status: 'OK',                  // OK / TRIPPED / NO POWER / LIMITED (for the console)
     cmdThrust: 0, cmdAngle: 0,     // kN (tunnel: signed, + = to starboard), deg
+    z: c.z, radius: (c.type === 'tunnel' ? CONFIG.thrusterVisual.tunnel.propDiameter : CONFIG.thrusterVisual.azimuth.propDiameter) / 2,
+    loss: 1,                       // share of the thrust that really pushes the ship (see losses())
     thrust: 0, angle: 0,           // ACTUAL
     forbiddenCentre: null,
   }));
@@ -64,13 +66,14 @@ export function createThrusterModel() {
   const byName = Object.fromEntries(list.map((t) => [t.name, t]));
 
   // Is angle a (deg) inside this azimuth's forbidden zone?
-  const inZone = (t, a) => t.forbiddenCentre !== null && Math.abs(wrap180(a - t.forbiddenCentre)) < half;
+  const zoneOn = (t) => t.forbiddenCentre !== null && list.some((o) => o !== t && o.type === 'azimuth' && o.available);
+  const inZone = (t, a) => zoneOn(t) && Math.abs(wrap180(a - t.forbiddenCentre)) < half;
 
   // Which way to turn from the actual angle to the target: the short way, unless
   // that passes through the forbidden zone, then the long way round.
   function turnDirection(t, target) {
     const diff = wrap180(target - t.angle);
-    if (t.forbiddenCentre === null || Math.abs(diff) < 1e-6) return diff;
+    if (!zoneOn(t) || Math.abs(diff) < 1e-6) return diff;
     const toZone = wrap180(t.forbiddenCentre - t.angle);
     const crosses = Math.sign(toZone) === Math.sign(diff) && Math.abs(toZone) < Math.abs(diff);
     return crosses ? diff - Math.sign(diff) * 360 : diff;
@@ -106,13 +109,36 @@ export function createThrusterModel() {
     }
   }
 
+  // Thrust losses. flow = speed through the water in ship axes; submergence(t) = water above the propeller shaft now (m)
+  function updateLosses(flow, submergence) {
+    for (const t of list) {
+      let k;
+      if (t.type === 'tunnel') k = 1 / (1 + TM.tunnelSpeedLoss * flow.u * flow.u);          // water streaming past bends the jet back along the hull
+      else {
+        const a = t.angle * DEG2RAD, along = flow.u * Math.cos(a) + flow.v * Math.sin(a);
+        k = 1 - TM.inflowLoss * Math.max(-1, Math.min(4, along));
+        for (const o of list) {                                                            // standing in the other pod's jet
+          if (o === t || o.type !== 'azimuth' || o.thrust < 5) continue;
+          const dx = t.x - o.x, dy = t.y - o.y, d = Math.hypot(dx, dy), off = wrap180(Math.atan2(dy, dx) / DEG2RAD - (o.angle + 180)) / TM.wakeHalfAngleDeg;
+          const inJet = 1 - Math.pow(0.8, Math.pow(d / (2 * t.radius), 2 / 3));             // Ekstrom-Brown (IMCA M 140 method)
+          k *= 1 - (1 - inJet) * Math.exp(-off * off) * Math.min(1, o.thrust / o.maxThrust + 0.2);
+        }
+      }
+      const h = submergence(t) / t.radius;                                                  // near the surface the propeller sucks air
+      if (h < TM.ventilationDepth) k *= Math.max(0, Math.min(1, 0.25 + 0.75 * (h / TM.ventilationDepth))) * (h < 0 ? 0.2 : 1);
+      t.loss += (k - t.loss) * 0.35;
+    }
+  }
+
   // Total force from all thrusters: X, Y in kN and N in kN·m (ready for physics.applyForces)
-  function forces() {
+  // withLosses = true: what really pushes the ship. false: what the DP believes (it only knows rpm and angle).
+  function forces(withLosses = true) {
     let X = 0, Y = 0, N = 0;
     for (const t of list) {
       let fx, fy;
-      if (t.type === 'tunnel') { fx = 0; fy = t.thrust; }
-      else { fx = t.thrust * Math.cos(t.angle * DEG2RAD); fy = t.thrust * Math.sin(t.angle * DEG2RAD); }
+      const T = t.thrust * (withLosses ? t.loss : 1);
+      if (t.type === 'tunnel') { fx = 0; fy = T; }
+      else { fx = T * Math.cos(t.angle * DEG2RAD); fy = T * Math.sin(t.angle * DEG2RAD); }
       X += fx; Y += fy; N += t.x * fy - t.y * fx;
     }
     return { X, Y, N };
@@ -125,5 +151,5 @@ export function createThrusterModel() {
     return { rpmPercent: Math.sign(f) * Math.sqrt(Math.abs(f)) * 100, angleDeg: t.angle };
   }
 
-  return { list, byName, update, forces, visualFor, inZone };
+  return { list, byName, update, updateLosses, forces, visualFor, inZone };
 }

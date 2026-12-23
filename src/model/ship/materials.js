@@ -85,12 +85,12 @@ export function createShipMaterials() {
 
   return {
     hullRed: new THREE.MeshStandardMaterial({
-      color: 0xb8291e,
+      color: 0x9c2a1e,
       roughness: 0.52,
       metalness: 0.15,
     }),
     pedestalRed: new THREE.MeshStandardMaterial({
-      color: 0xc22b1f,
+      color: 0x9e2c1f,
       roughness: 0.45,
       metalness: 0.2,
     }),

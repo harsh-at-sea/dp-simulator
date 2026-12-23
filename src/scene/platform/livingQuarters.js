@@ -1,435 +1,59 @@
+// =============================================================
+// livingQuarters.js — where the crew live, at the west end of the rig:
+//   lower block  y 17.5 - 35 m, hanging outside the deck edge
+//   upper block  y 35 - 49 m, with the helideck on its roof
+// Cream corrugated steel, yellow walkways on brackets round every floor,
+// stairs, red fire cabinets, lifebuoys, air conditioners. The lifeboats hang
+// under the lower block. Sizes are GUESSES from Harsh's reference pictures.
+// =============================================================
+
 import * as THREE from 'three';
-import { createMaterials, makeCylinderBetween } from './materials.js';
+import { Kit, V, corrugated } from './yard.js';
 
-/**
- * Builds the 4-storey white offshore accommodation / living quarters block
- * with wrap-around walkways, yellow two-rail handrails, instanced windows,
- * doors, fire boxes, life rings, roof HVAC units, and TWO continuous exterior
- * stair routes (South and North sides) running from the top deck (local y = 0,
- * world y = 35 m) up to the roof (local y = 14 m, world y = 49 m) and then
- * directly up to the helideck flat edges (local y = 17.8 m, world y = 52.8 m).
- *
- * Vertical stair-tower support columns are tied into the landings and building
- * wall at every floor with short horizontal beams and bolted base plates.
- *
- * @param {object} [sharedMats] Optional shared materials object from materials.js
- * @returns {THREE.Group}
- */
-export function createLivingQuarters(sharedMats) {
-  const mats = sharedMats || createMaterials();
-  const group = new THREE.Group();
-  group.name = 'LivingQuarters';
+const FH = 3.5;
 
-  const fireRedMat = new THREE.MeshStandardMaterial({
-    color: 0xc92a2a,
-    roughness: 0.42,
-    metalness: 0.28,
+function block(k, M, { x0, x1, z0, z1, y0, floors, walks }) {
+  const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, h = floors * FH;
+  k.box(M.cream, w, h, d, cx, y0 + h / 2, cz, { b: 0.05 });
+  const faces = [['S', V(cx, y0, z1), V(0, 0, 1), w], ['N', V(cx, y0, z0), V(0, 0, -1), w], ['E', V(x1, y0, cz), V(1, 0, 0), d], ['W', V(x0, y0, cz), V(-1, 0, 0), d]];
+  for (const [f, p, n, L] of faces) k.at(p, n, () => {
+    for (let i = 0; i < floors; i++) {
+      const y = i * FH; corrugated(k, M.cream, L - 0.2, FH - 0.32, 0, y + FH / 2, 0, 0.36); k.box(M.frame, L + 0.14, 0.22, 0.16, 0, y + FH - 0.02, 0.05, { b: 0.02 });
+      for (let x = -L / 2 + 1.5, q = 0; x < L / 2 - 1; x += 2.6, q++) {
+        const r = (q * 7 + i * 3 + f.charCodeAt(0)) % 9;
+        if (r === 4 || r === 8) k.move(x, y + 0.08, 0.06, () => k.door({ ...M, white: M.frame }, 0, { h: 2.0, sill: 0.1, w: 0.9 }));
+        else k.window(M, 0.85, 1.05, x, y + 1.95, { r: 0.12, deep: 0.1 });
+        if (r === 1) k.extinguisher(M, x + 1.25, y + 1.3); if (r === 5) k.lifebuoy(M, x + 1.3, y + 1.3); if (r === 2) { k.box(M.frame, 0.9, 0.7, 0.42, x + 1.3, y + 1.2, 0.24); k.cyl(M.dark, V(x + 1.3, y + 1.2, 0.44), V(x + 1.3, y + 1.2, 0.47), 0.27, 0.27, 16); } if (r === 7) k.box(M.grey, 0.4, 0.6, 0.2, x + 1.25, y + 1.4, 0.12);
+        if (q % 2 === 0) k.bulkheadLamp(M, x, y + 2.95);
+      }
+    }
+    for (const x of [-L / 2 + 0.5, L * 0.12, L / 2 - 0.55]) { k.cyl(M.grey, V(x, 0, 0.17), V(x, h, 0.17), 0.07, 0.07, 8); }
+    k.box(M.steel, 0.4, h, 0.06, L * 0.12 + 0.45, h / 2, 0.14, { b: 0 });
   });
-  const acGreyMat = new THREE.MeshStandardMaterial({
-    color: 0x7e878f,
-    roughness: 0.55,
-    metalness: 0.5,
-  });
-
-  // Main block dimensions (metres)
-  const blockW = 24.0; // local X // GUESS
-  const blockD = 12.0; // local Z // GUESS
-  const numFloors = 4; // 4 storeys // GUESS
-  const floorH = 3.5; // GUESS
-  const totalH = numFloors * floorH; // 14.0 m (world y = 49.0 m)
-  const walkW = 1.45; // exterior walkway width // GUESS
-  const helideckLocalY = totalH + 3.8; // 17.8 m (world y = 52.8 m)
-  const helideckEdgeLocalX = 10.16; // flat N/S edge apothem of 22 m octagon // GUESS
-  const helideckGateLocalZ = -5.0; // aligns with world X = -32.0 m // GUESS
-
-  const hw = blockW / 2;
-  const hd = blockD / 2;
-
-  // ---------------------------------------------------------------------------
-  // 1. Main White Modular Block + Vertical Ribs & Floor Seam Bands
-  // ---------------------------------------------------------------------------
-  const mainBody = new THREE.Mesh(
-    new THREE.BoxGeometry(blockW, totalH, blockD),
-    mats.whiteCladding
-  );
-  mainBody.position.set(0, totalH / 2, 0);
-  group.add(mainBody);
-
-  const ribGeom = new THREE.BoxGeometry(0.16, totalH, 0.14);
-  const ribMatrices = [];
-  const dummy = new THREE.Object3D();
-  for (let x = -hw + 2.0; x <= hw - 2.0; x += 4.0) {
-    for (const sz of [-1, 1]) {
-      dummy.position.set(x, totalH / 2, sz * (hd + 0.04));
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      ribMatrices.push(dummy.matrix.clone());
-    }
+  // walkways: deck, edge beam, brackets, rail; one ring per chosen floor
+  for (const [i, sides, W] of walks) {
+    const y = y0 + i * FH, a = { x0: x0 - (sides.includes('W') ? W : 0), x1: x1 + (sides.includes('E') ? W : 0), z0: z0 - (sides.includes('N') ? W : 0), z1: z1 + (sides.includes('S') ? W : 0) }, strip = (xa, xb, za, zb) => k.box(M.grating, xb - xa, 0.1, zb - za, (xa + xb) / 2, y, (za + zb) / 2, { b: 0 });
+    if (sides.includes('S')) strip(a.x0, a.x1, z1, a.z1); if (sides.includes('N')) strip(a.x0, a.x1, a.z0, z0); if (sides.includes('W')) strip(a.x0, x0, z0, z1); if (sides.includes('E')) strip(x1, a.x1, z0, z1);
+    const e = 0.06, P = { SW: V(a.x0 + e, y + 0.05, a.z1 - e), SE: V(a.x1 - e, y + 0.05, a.z1 - e), NE: V(a.x1 - e, y + 0.05, a.z0 + e), NW: V(a.x0 + e, y + 0.05, a.z0 + e) };
+    for (const [s, p, q] of [['S', P.SW, P.SE], ['E', P.SE, P.NE], ['N', P.NE, P.NW], ['W', P.NW, P.SW]]) if (sides.includes(s)) { k.rail(M.rail, [p, q], { r: 0.034, step: 1.6, kick: M.rail }); k.beam(M.yellow, p.clone().add(V(0, -0.18, 0)), q.clone().add(V(0, -0.18, 0)), 0.28, 0.12, V(0, 0, 1).add(V(0.01, 0, 0)), 0); const L = p.distanceTo(q), dir = q.clone().sub(p).normalize(), inn = s === 'S' ? V(0, 0, -1) : s === 'N' ? V(0, 0, 1) : s === 'E' ? V(-1, 0, 0) : V(1, 0, 0); for (let t = 0.6; t < L; t += 2.8) { const o = p.clone().addScaledVector(dir, t).add(V(0, -0.2, 0)); k.cyl(M.yellow, o, o.clone().addScaledVector(inn, W).add(V(0, -W * 0.9, 0)), 0.07, 0.07, 6); } }
   }
-  const ribInst = new THREE.InstancedMesh(ribGeom, mats.whiteCladding, ribMatrices.length);
-  ribMatrices.forEach((m, i) => ribInst.setMatrixAt(i, m));
-  ribInst.instanceMatrix.needsUpdate = true;
-  group.add(ribInst);
+}
 
-  for (let f = 1; f <= numFloors; f++) {
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(blockW + 0.25, 0.28, blockD + 0.25),
-      mats.trimGrey
-    );
-    trim.position.set(0, f * floorH, 0);
-    group.add(trim);
-  }
-
-  // ---------------------------------------------------------------------------
-  // 2. Instanced Windows (6 per long face, 3 per short face, per storey)
-  // ---------------------------------------------------------------------------
-  const winFrameGeom = new THREE.BoxGeometry(1.15, 0.92, 0.12); // GUESS
-  const winGlassGeom = new THREE.BoxGeometry(0.95, 0.72, 0.15); // GUESS
-  const winMatrices = [];
-
-  for (let f = 0; f < numFloors; f++) {
-    const wy = f * floorH + 1.9;
-
-    for (let i = 0; i < 6; i++) {
-      const wx = -9.5 + i * 3.8;
-      for (const sz of [-1, 1]) {
-        dummy.position.set(wx, wy, sz * (hd + 0.05));
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        winMatrices.push(dummy.matrix.clone());
-      }
-    }
-
-    for (let i = 0; i < 3; i++) {
-      const wz = -3.6 + i * 3.6;
-      for (const sx of [-1, 1]) {
-        dummy.position.set(sx * (hw + 0.05), wy, wz);
-        dummy.rotation.set(0, Math.PI / 2, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        winMatrices.push(dummy.matrix.clone());
-      }
-    }
-  }
-
-  const winFrameInst = new THREE.InstancedMesh(winFrameGeom, mats.whiteCladding, winMatrices.length);
-  const winGlassInst = new THREE.InstancedMesh(winGlassGeom, mats.windowGlass, winMatrices.length);
-  winMatrices.forEach((m, i) => {
-    winFrameInst.setMatrixAt(i, m);
-    winGlassInst.setMatrixAt(i, m);
-  });
-  winFrameInst.instanceMatrix.needsUpdate = true;
-  winGlassInst.instanceMatrix.needsUpdate = true;
-  group.add(winFrameInst, winGlassInst);
-
-  // ---------------------------------------------------------------------------
-  // 3. Exterior Doors with Small Portholes
-  // ---------------------------------------------------------------------------
-  const doorGeom = new THREE.BoxGeometry(1.05, 2.15, 0.12);
-  const doorPortGeom = new THREE.BoxGeometry(0.32, 0.32, 0.15);
-  const doorMatrices = [];
-  const portMatrices = [];
-
-  for (let f = 0; f < numFloors; f++) {
-    const dy = f * floorH + 1.08;
-    for (const dx of [-7.6, 7.6]) {
-      for (const sz of [-1, 1]) {
-        dummy.position.set(dx, dy, sz * (hd + 0.06));
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        doorMatrices.push(dummy.matrix.clone());
-
-        dummy.position.set(dx, dy + 0.45, sz * (hd + 0.07));
-        dummy.updateMatrix();
-        portMatrices.push(dummy.matrix.clone());
-      }
-    }
-  }
-
-  const doorInst = new THREE.InstancedMesh(doorGeom, mats.trimGrey, doorMatrices.length);
-  const portInst = new THREE.InstancedMesh(doorPortGeom, mats.windowGlass, portMatrices.length);
-  doorMatrices.forEach((m, i) => doorInst.setMatrixAt(i, m));
-  portMatrices.forEach((m, i) => portInst.setMatrixAt(i, m));
-  doorInst.instanceMatrix.needsUpdate = true;
-  portInst.instanceMatrix.needsUpdate = true;
-  group.add(doorInst, portInst);
-
-  // ---------------------------------------------------------------------------
-  // 4. External Walkways + Yellow Two-Rail Handrails on Every Level
-  // ---------------------------------------------------------------------------
-  const Y_UP = new THREE.Vector3(0, 1, 0);
-  const postMatrices = [];
-  const railMatrices = [];
-  const kickMatrices = [];
-
-  function addRailingRun(p1, p2, height = 1.1) {
-    const dir = new THREE.Vector3().subVectors(p2, p1);
-    const len = dir.length();
-    if (len < 0.2) return;
-    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
-    const yaw = Math.atan2(dir.x, dir.z);
-    const quat = new THREE.Quaternion().setFromUnitVectors(Y_UP, dir.clone().normalize());
-
-    for (const hf of [1.0, 0.52]) {
-      dummy.position.set(mid.x, mid.y + height * hf, mid.z);
-      dummy.quaternion.copy(quat);
-      dummy.scale.set(1, len, 1);
-      dummy.updateMatrix();
-      railMatrices.push(dummy.matrix.clone());
-    }
-
-    dummy.position.set(mid.x, mid.y + 0.08, mid.z);
-    dummy.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0));
-    dummy.scale.set(1, 1, len);
-    dummy.updateMatrix();
-    kickMatrices.push(dummy.matrix.clone());
-
-    const posts = Math.max(2, Math.round(len / 2.2) + 1);
-    for (let i = 0; i < posts; i++) {
-      const t = i / (posts - 1);
-      dummy.position.set(
-        THREE.MathUtils.lerp(p1.x, p2.x, t),
-        THREE.MathUtils.lerp(p1.y, p2.y, t) + height / 2,
-        THREE.MathUtils.lerp(p1.z, p2.z, t)
-      );
-      dummy.quaternion.identity();
-      dummy.scale.set(1, height, 1);
-      dummy.updateMatrix();
-      postMatrices.push(dummy.matrix.clone());
-    }
-  }
-
-  for (let f = 0; f < numFloors; f++) {
-    const wy = f * floorH + 0.12;
-    const outX = hw + walkW;
-    const outZ = hd + walkW;
-
-    const nPlate = new THREE.Mesh(new THREE.BoxGeometry(blockW + walkW * 2, 0.18, walkW), mats.deckPlate);
-    nPlate.position.set(0, wy, -(hd + walkW / 2));
-    const sPlate = nPlate.clone();
-    sPlate.position.z = hd + walkW / 2;
-    const ePlate = new THREE.Mesh(new THREE.BoxGeometry(walkW, 0.18, blockD), mats.deckPlate);
-    ePlate.position.set(hw + walkW / 2, wy, 0);
-    const wPlate = ePlate.clone();
-    wPlate.position.x = -(hw + walkW / 2);
-    group.add(nPlate, sPlate, ePlate, wPlate);
-
-    const ry = wy + 0.09;
-    addRailingRun(new THREE.Vector3(-outX, ry, -outZ), new THREE.Vector3( outX, ry, -outZ));
-    addRailingRun(new THREE.Vector3( outX, ry, -outZ), new THREE.Vector3( outX, ry,  outZ));
-    addRailingRun(new THREE.Vector3( outX, ry,  outZ), new THREE.Vector3(-outX, ry,  outZ));
-    addRailingRun(new THREE.Vector3(-outX, ry,  outZ), new THREE.Vector3(-outX, ry, -outZ));
-  }
-
-  // Roof perimeter handrail (leave short openings at the roof stair landings)
-  addRailingRun(new THREE.Vector3(-hw, totalH + 0.14, -hd), new THREE.Vector3( hw, totalH + 0.14, -hd));
-  addRailingRun(new THREE.Vector3( hw, totalH + 0.14,  hd), new THREE.Vector3(-hw, totalH + 0.14,  hd));
-  addRailingRun(new THREE.Vector3( hw, totalH + 0.14, -hd), new THREE.Vector3( hw, totalH + 0.14, -6.0));
-  addRailingRun(new THREE.Vector3( hw, totalH + 0.14, -3.8), new THREE.Vector3( hw, totalH + 0.14,  hd));
-  addRailingRun(new THREE.Vector3(-hw, totalH + 0.14, -hd), new THREE.Vector3(-hw, totalH + 0.14, -6.0));
-  addRailingRun(new THREE.Vector3(-hw, totalH + 0.14, -3.8), new THREE.Vector3(-hw, totalH + 0.14,  hd));
-
-  // ---------------------------------------------------------------------------
-  // 5. TWO Continuous Exterior Stair Routes: Top Deck -> Roof -> Helideck Edge
-  // ---------------------------------------------------------------------------
-  const stairW = 1.25; // GUESS
-  const landingD = 1.9; // GUESS
-  const treadGeom = new THREE.BoxGeometry(stairW, 0.05, 0.28);
-  const treadMatrices = [];
-
-  function addFlightWithRails(pStart, pEnd, width, runAlongX = false) {
-    const dir = new THREE.Vector3().subVectors(pEnd, pStart);
-    const len = dir.length();
-    const right = runAlongX
-      ? new THREE.Vector3(0, 0, width / 2)
-      : new THREE.Vector3(width / 2, 0, 0);
-
-    for (const s of [-1, 1]) {
-      const s1 = pStart.clone().addScaledVector(right, s);
-      const s2 = pEnd.clone().addScaledVector(right, s);
-      const str = makeCylinderBetween(s1, s2, 0.06, 0.06, mats.jacketYellow, 6);
-      const hr = makeCylinderBetween(
-        s1.clone().add(new THREE.Vector3(0, 1.0, 0)),
-        s2.clone().add(new THREE.Vector3(0, 1.0, 0)),
-        0.032,
-        0.032,
-        mats.safetyYellow,
-        6
-      );
-      if (str) group.add(str);
-      if (hr) group.add(hr);
-
-      for (const t of [0.25, 0.5, 0.75]) {
-        const bp = new THREE.Vector3().lerpVectors(s1, s2, t);
-        const post = makeCylinderBetween(bp, bp.clone().add(new THREE.Vector3(0, 1.0, 0)), 0.025, 0.025, mats.safetyYellow, 6);
-        if (post) group.add(post);
-      }
-    }
-
-    const steps = Math.max(8, Math.round(len * 1.9));
-    for (let i = 1; i < steps; i++) {
-      dummy.position.lerpVectors(pStart, pEnd, i / steps);
-      dummy.rotation.set(0, runAlongX ? Math.PI / 2 : 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      treadMatrices.push(dummy.matrix.clone());
-    }
-  }
-
-  function addContinuousAccessTower(sideSign) {
-    const towerX = sideSign * (hw + walkW + 0.85); // ±14.3 m
-    const outX = towerX + sideSign * (stairW / 2 + 0.14); // ±15.065 m
-    const inX = towerX - sideSign * (stairW / 2 + 0.14);  // ±13.535 m
-    const wallX = sideSign * hw; // ±12.0 m
-    const zLow = -5.0;
-    const zHigh = 2.6;
-
-    // Two vertical steel support columns tied solidly into every landing and wall
-    const colZs = [zLow - landingD / 2, zHigh + landingD / 2];
-    for (const lz of colZs) {
-      const col = makeCylinderBetween(
-        new THREE.Vector3(outX, 0, lz),
-        new THREE.Vector3(outX, totalH + 1.1, lz),
-        0.09,
-        0.09,
-        mats.jacketYellow,
-        8
-      );
-      if (col) group.add(col);
-
-      const basePlate = new THREE.Mesh(
-        new THREE.BoxGeometry(0.36, 0.08, 0.36),
-        mats.steelDark
-      );
-      basePlate.position.set(outX, 0.04, lz);
-      group.add(basePlate);
-
-      // Short horizontal tie-back beams connecting each column to the wall at every floor
-      for (let f = 1; f <= numFloors; f++) {
-        const beamY = f * floorH - 0.16;
-        const beamLen = Math.abs(outX - wallX);
-        const tieBeam = new THREE.Mesh(
-          new THREE.BoxGeometry(beamLen, 0.16, 0.14),
-          mats.jacketYellow
-        );
-        tieBeam.position.set((outX + wallX) * 0.5, beamY, lz);
-        group.add(tieBeam);
-      }
-    }
-
-    // Horizontal longitudinal edge beams connecting the two columns at every floor
-    for (let f = 1; f <= numFloors; f++) {
-      const beamY = f * floorH - 0.16;
-      const edgeSpan = colZs[1] - colZs[0];
-      const edgeBeam = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.16, edgeSpan),
-        mats.jacketYellow
-      );
-      edgeBeam.position.set(outX, beamY, (colZs[0] + colZs[1]) * 0.5);
-      group.add(edgeBeam);
-    }
-
-    // Flights 1–4: Zig-zag up exterior (local y: 0 -> 3.5 -> 7.0 -> 10.5 -> 14.0)
-    for (let f = 0; f < numFloors; f++) {
-      const y0 = f * floorH;
-      const y1 = (f + 1) * floorH;
-      const zStart = f % 2 === 0 ? zLow : zHigh;
-      const zEnd = f % 2 === 0 ? zHigh : zLow;
-
-      if (f === 0) {
-        const startPad = new THREE.Mesh(
-          new THREE.BoxGeometry(stairW + 0.35, 0.16, landingD),
-          mats.deckPlate
-        );
-        startPad.position.set(towerX, 0.08, zStart);
-        group.add(startPad);
-      }
-
-      addFlightWithRails(
-        new THREE.Vector3(towerX, y0, zStart),
-        new THREE.Vector3(towerX, y1, zEnd),
-        stairW,
-        false
-      );
-
-      const landing = new THREE.Mesh(
-        new THREE.BoxGeometry(stairW + 0.35, 0.16, landingD),
-        mats.deckPlate
-      );
-      landing.position.set(towerX, y1 - 0.08, zEnd);
-      group.add(landing);
-
-      const innerEdgeZ = zEnd + (zEnd > 0 ? -landingD / 2 : landingD / 2);
-      const innerBeam = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.abs(outX - inX), 0.14, 0.12),
-        mats.jacketYellow
-      );
-      innerBeam.position.set((outX + inX) * 0.5, y1 - 0.16, innerEdgeZ);
-      group.add(innerBeam);
-
-      const lzOut = zEnd + (zEnd > 0 ? landingD / 2 : -landingD / 2);
-      addRailingRun(new THREE.Vector3(outX, y1, zEnd - landingD / 2), new THREE.Vector3(outX, y1, zEnd + landingD / 2));
-      addRailingRun(new THREE.Vector3(outX, y1, lzOut), new THREE.Vector3(inX, y1, lzOut));
-    }
-
-    // Flight 5 (Upper): Roof Landing -> Helideck Edge Gate
-    const upperStart = new THREE.Vector3(towerX, totalH, helideckGateLocalZ);
-    const upperEnd = new THREE.Vector3(sideSign * helideckEdgeLocalX, helideckLocalY, helideckGateLocalZ);
-    addFlightWithRails(upperStart, upperEnd, stairW, true);
-  }
-
-  addContinuousAccessTower(-1); // Route 1: South side (+Z in world)
-  addContinuousAccessTower( 1); // Route 2: North side (-Z in world)
-
-  // ---------------------------------------------------------------------------
-  // 6. Red Fire Equipment Boxes & Orange Life Rings
-  // ---------------------------------------------------------------------------
-  const fireBoxGeom = new THREE.BoxGeometry(0.75, 0.85, 0.35);
-  const ringGeom = new THREE.TorusGeometry(0.32, 0.08, 8, 16);
-
-  for (let f = 0; f < numFloors; f++) {
-    const fy = f * floorH + 1.15;
-    for (const sz of [-1, 1]) {
-      const box = new THREE.Mesh(fireBoxGeom, fireRedMat);
-      box.position.set(3.2, fy, sz * (hd + 0.18));
-      group.add(box);
-
-      const ring = new THREE.Mesh(ringGeom, mats.lifeboatOrange);
-      ring.position.set(-4.0, f * floorH + 0.82, sz * (hd + walkW + 0.08));
-      group.add(ring);
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // 7. Roof HVAC / Air-Conditioning Units & Exhaust Vents
-  // ---------------------------------------------------------------------------
-  const ac1 = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.8, 2.8), acGreyMat);
-  ac1.position.set(-6.8, totalH + 0.9, 1.8);
-  const ac2 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.5, 2.4), acGreyMat);
-  ac2.position.set(6.5, totalH + 0.75, 2.2);
-  group.add(ac1, ac2);
-
-  for (const vx of [-9.2, -4.4, 4.2]) {
-    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.9, 10), mats.steelDark);
-    vent.position.set(vx, totalH + 0.45, -3.5);
-    group.add(vent);
-  }
-
-  function addInstanced(geom, mat, matrices) {
-    if (!matrices.length) return;
-    const inst = new THREE.InstancedMesh(geom, mat, matrices.length);
-    matrices.forEach((m, i) => inst.setMatrixAt(i, m));
-    inst.instanceMatrix.needsUpdate = true;
-    group.add(inst);
-  }
-
-  addInstanced(new THREE.CylinderGeometry(0.032, 0.032, 1.0, 6), mats.safetyYellow, postMatrices);
-  addInstanced(new THREE.CylinderGeometry(0.038, 0.038, 1.0, 6), mats.safetyYellow, railMatrices);
-  addInstanced(new THREE.BoxGeometry(0.05, 0.14, 1.0), mats.safetyYellow, kickMatrices);
-  addInstanced(treadGeom, mats.deckPlate, treadMatrices);
-
-  return group;
+export function buildQuarters(M) {
+  const k = new Kit({ far: true }), W = 1.5;
+  block(k, M, { x0: -35.5, x1: -21.5, z0: -20, z1: 13, y0: 17.5, floors: 5, walks: [[1, 'SWN', W], [2, 'SWN', W], [3, 'SWN', W], [4, 'SWN', W]] });
+  block(k, M, { x0: -33, x1: -21, z0: -21, z1: 1, y0: 35.1, floors: 4, walks: [[1, 'SENW', W], [2, 'SENW', W], [3, 'SENW', W]] });
+  // carrying steel under the hanging lower block, tied back to the west legs
+  for (const z of [-18, -8, 2, 11]) { k.beam(M.yellow, V(-36, 17.1, z), V(-20, 17.1, z), 0.5, 0.8, V(0, 1, 0), 0.02); k.cyl(M.yellow, V(-34.6, 16.8, z), V(-29.5, 11.2, z), 0.32, 0.32, 12); k.cyl(M.yellow, V(-29.5, 11.2, z), V(-29.5, 16.8, z), 0.36, 0.36, 12); }
+  for (const x of [-35.2, -28.5]) k.beam(M.yellow, V(x, 17.1, -20), V(x, 17.1, 13), 0.4, 0.7, V(0, 1, 0), 0.02); k.beam(M.yellow, V(-29.5, 11.3, -18), V(-29.5, 11.3, 11), 0.5, 0.5, V(0, 1, 0), 0.02); for (const z of [-18, 11]) k.cyl(M.yellow, V(-29.5, 11.3, z), V(-20, 9, z * 0.95 + (z < 0 ? -1 : 6)), 0.34, 0.34, 12);
+  // terrace on the lower block's roof, beside the upper block
+  k.box(M.green, 13.6, 0.05, 11.6, -28.5, 35.03, 7.1, { b: 0 }); k.rail(M.rail, [V(-35.3, 35.08, -19.8), V(-35.3, 35.08, 12.8), V(-21.7, 35.08, 12.8)], { r: 0.034, step: 1.7, kick: M.rail });
+  for (const [x, z] of [[-31.5, 9.6], [-27.4, 9.6]]) k.move(x, 35.06, z, () => { k.box(M.frame, 3.0, 1.7, 2.2, 0, 1.0, 0); for (const q of [-0.7, 0.7]) { k.cyl(M.dark, V(q, 1.85, 0), V(q, 2.0, 0), 0.55, 0.55, 22); k.add(M.steel, new THREE.TorusGeometry(0.56, 0.03, 6, 26).rotateX(Math.PI / 2).translate(q, 2.0, 0)); } for (let i = 0; i < 9; i++) k.box(M.dark, 2.7, 0.05, 0.1, 0, 0.5 + i * 0.13, 1.12, { rx: 0.6, b: 0 }); });
+  k.lathe(M.white, [[0.9, 0], [0.9, 0.1], [0.4, 0.3], [0.35, 1.5], [0.9, 1.9], [1.3, 2.4], [1.35, 3.2], [1.0, 4.1], [0, 4.6]], -23.6, 35.05, 10, 28);
+  // zig-zag stairs down the south face of both blocks
+  for (let i = 0; i < 4; i++) { const y = 17.5 + (i + 1) * FH, up = i % 2, z = 13 + W + 0.55; if (i === 3) break; k.stairs(M.rail, M.rail, V(up ? -24 : -31, y + 0.05, z), V(up ? -28.4 : -26.6, y + FH, z), 0.9, V(0, 0, 1)); k.box(M.grating, 1.6, 0.09, 1.2, up ? -29.2 : -25.8, y + FH, z, { b: 0 }); k.box(M.grating, 1.4, 0.09, 1.2, up ? -23.4 : -31.7, y, z, { b: 0 }); k.rail(M.rail, [V(up ? -30 : -25, y + FH + 0.05, z - 0.5), V(up ? -30 : -25, y + FH + 0.05, z + 0.55), V(up ? -28.5 : -26.5, y + FH + 0.05, z + 0.55)], { r: 0.034, step: 1 }); }
+  for (let i = 0; i < 3; i++) { const y = 35.1 + i * FH, up = i % 2, z = 1 + W + 0.55; k.stairs(M.rail, M.rail, V(up ? -23 : -30, y + 0.05, z), V(up ? -27.4 : -25.6, y + FH, z), 0.9, V(0, 0, 1)); k.box(M.grating, 1.6, 0.09, 1.2, up ? -28.2 : -24.8, y + FH, z, { b: 0 }); if (i) k.box(M.grating, 1.4, 0.09, 1.2, up ? -22.4 : -30.7, y, z, { b: 0 }); k.rail(M.rail, [V(up ? -29 : -24, y + FH + 0.05, z - 0.5), V(up ? -29 : -24, y + FH + 0.05, z + 0.55), V(up ? -27.5 : -25.5, y + FH + 0.05, z + 0.55)], { r: 0.034, step: 1 }); }
+  // roof gear beside the helideck
+  k.rail(M.rail, [V(-24.2, 49.15, 0.8), V(-21.2, 49.15, 0.8), V(-21.2, 49.15, -20.8), V(-24.2, 49.15, -20.8)], { r: 0.034, step: 1.7 }); k.box(M.frame, 1.8, 1.4, 3, -22.4, 49.85, -3.2); k.box(M.frame, 1.8, 1.2, 2.2, -22.4, 49.75, -16.6); for (const z of [-7.5, -13]) k.lathe(M.white, [[0.5, 0], [0.45, 0.8], [0.7, 1.1], [0.72, 1.9], [0.5, 2.4], [0, 2.6]], -22.6, 49.1, z, 24); k.cyl(M.white, V(-21.6, 49, -10), V(-21.6, 58, -10), 0.06, 0.02, 6);
+  return k.build('livingQuarters');
 }

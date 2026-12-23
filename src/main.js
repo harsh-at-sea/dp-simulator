@@ -1,499 +1,166 @@
 // =============================================================
-// main.js — starts everything and runs the main loop.
+// main.js — the 3D view (index.html).
 //
-// Three clocks run in this simulator:
-//   Physics  : fixed 50 Hz (every 0.02 s), always the same step size,
-//              so the ship behaves the same on a fast or slow laptop.
-//   DP       : 10 Hz (added in Level 9).
-// Level 5: the ship moves. physics.js holds the equations of motion.
-// Level 6: only the thrusters push it. Keys make a DEMAND (X, Y, N);
-// allocation (10 Hz) shares it out; the thruster model (50 Hz) ramps each
-// thruster to its command; their summed force goes into the physics.
-// Level 7: wind, gusts and wave drift add their forces; the current moves
-// the water the hull pushes against; waves lift, roll and pitch the hull.
-// Level 8: sensors read the truth (with noise, offsets, limits); from then on
-// the DP side (navigation: voting, references, Kalman filter) sees only readings.
-// Level 9: the DP controller turns (setpoint - estimate) into a demand X, Y, N
-// for allocation. DP OFF = keys; AUTO HDG = keys + DP heading; AUTO POS = all DP.
-// Level 10: the operator console (right third of the screen, src/ui/console/)
-// picks the mode: Manual levers, Joystick, Joystick + auto heading, Auto position.
-// Level 11: power plant (buses, generators, bus tie), drills (failures), alarms,
-// consequence analysis (the DP-2 check) and the event log.
-// Screen redesign (19 Dec 2026): top bar, Visitor / Operator modes, Weather pop-up,
-// Help overlay; old test keys only with CONFIG.ui.debugKeys. "Push the ship" adds a
-// short sideways force (sim/disturbance.js). No DP logic changed.
-// Level 12: offline Three.js (vendor/), start screen, demo mode, graphics (storm sky,
-// rain, bow spray, night and ship lights, smooth camera, idle orbit) with a quality
-// setting and one switch per effect. Visual only: the simulation is unchanged.
-//   Render   : as fast as the screen refreshes (often 60 Hz).
+// This file does no DP and no physics. It starts the simulator thread
+// (sim/worker.js), receives its snapshots, and draws the world:
 //
-// The "accumulator" collects real time from each frame and pays it
-// out in fixed 0.02 s physics steps.
+//   snapshot (30/s) -> smooth ship pose -> sea, sky, ship, rig -> post -> screen
+//
+// The control panel beside the picture is built by panel/deck.js.
 // =============================================================
 
+import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { createRenderer, createScene, handleResize } from './scene/renderer.js';
-import { createSky } from './scene/sky.js';
-import { createSea } from './scene/ocean/ocean.js';   // realistic ocean (Gemini, Dec 2026); old sea.js kept on disk
-import { createUnderwater } from './scene/underwater.js';
-import { createPlatform } from './scene/platform.js';
-import { createBuoy } from './scene/buoy.js';
-import { createCameraRig } from './scene/cameras.js';
+import { createLink } from './wire/link.js';
+import { createWaveField } from './sim/seaState.js';
+import { createPost } from './render/post.js';
+import { wearUniforms } from './render/weathering.js';
+import { createSkyDome } from './world/skyDome.js';
+import { createOcean } from './world/ocean.js';
+import { createSpray } from './world/spray.js';
 import { createVessel, updateVesselMesh } from './model/vessel.js';
+import { createPlatform } from './scene/platform.js';
+import { createPlatformLights } from './scene/platformLights.js';
+import { createShipLights } from './scene/shipLights.js';
+import { createFlareFlame } from './scene/flareFlame.js';
 import { createFanbeamTarget } from './scene/fanbeamTarget.js';
 import { createCyscanTarget, createHprTransponder } from './scene/refTargets.js';
 import { createSeabed } from './scene/seabed.js';
 import { createPropWash } from './scene/propWash.js';
-import { createTrail } from './scene/trail.js';
-import { createVesselPhysics } from './sim/physics.js';
-import { createLabels, findLabelled } from './ui/labels.js';
-import { createThrusterModel } from './sim/thrusterModel.js';
-import { createAllocator } from './sim/allocation.js';
-import { createEnvironment } from './sim/environment.js';
-import { createWeatherArrows } from './scene/weatherArrows.js';
-import { createWeatherPanel } from './ui/weatherPanel.js';
-import { createSensors } from './dp/sensors.js';
-import { createNavigation } from './dp/navigation.js';
-import { createSensorPanel } from './ui/sensorPanel.js';
-import { createDpController } from './dp/controller.js';
-import { createConsole } from './ui/console/console.js';
-import { createTopBar } from './ui/topBar.js';
-import { createWeatherPopup } from './ui/weatherPopup.js';
-import { createHelpOverlay } from './ui/helpOverlay.js';
-import { createVisitorScreen } from './ui/visitor/visitorScreen.js';
-import { createDisturbance } from './sim/disturbance.js';
-import { createAtmosphere } from './scene/atmosphere.js';
 import { createRain } from './scene/rain.js';
-import { createSplash } from './scene/ocean/splash.js';
-import { createBridgeScreenFeed } from './ui/bridgeScreenFeed.js';   // live data for the 3D bridge screens   // ocean Reply 4: replaces scene/spray.js (kept on disk)
-import { createDeckWater } from './scene/deckWater.js';
 import { createLightning } from './scene/lightning.js';
-import { createShipLights } from './scene/shipLights.js';
-import { createPlatformLights } from './scene/platformLights.js';
+import { createExplain } from './scene/explain.js';
+import { createCameraRig } from './scene/cameras.js';
+import { createBridgeFeed } from './view/bridgeFeed.js';
+import { createScreen } from './view/screen.js';
+import { createDeck } from './panel/deck.js';
 import { mergeStatic } from './utils/mergeStatic.js';
-import { createFlareFlame } from './scene/flareFlame.js';   // living gas flare flame
-import { createGraphics } from './scene/graphics.js';
-import { createSettingsPopup } from './ui/settingsPopup.js';
-import { createStartScreen } from './ui/startScreen.js';
-import { createIdle } from './ui/idle.js';
-import { createDemo } from './ui/demo.js';
-import { createPower } from './sim/power.js';
-import { createFailures } from './dp/failures.js';
-import { createConsequence } from './dp/consequence.js';
-import { createAlarms } from './dp/alarms.js';
-import { createEventLog } from './dp/eventLog.js';
-import { createAlarmSound } from './ui/alarmSound.js';
-import { createSetpointMarker } from './scene/setpointMarker.js';
-import * as THREE from 'three';
+import { knotsToMs } from './utils/units.js';
 
-// ---------- Build the world ----------
-const renderer = createRenderer(document.getElementById('viewport'));
-const scene = createScene();
+const holder = document.getElementById('view'), Q = CONFIG.quality;
+let quality = Q.start; try { quality = localStorage.getItem('dpsim2.quality') || quality; } catch { /* private window */ }
 
-const skyParts = createSky(scene, renderer);
-const underwater = createUnderwater(scene, skyParts);   // sets scene.fog — before the sea is made
-const sea = createSea(scene);
-skyParts.onSunChange(sea.setSunDirection);
+// ---------- World ----------
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
+holder.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xaebfcc, 0.00012);
+const sky = createSkyDome(scene, renderer), sea = createOcean(scene, renderer, sky.shared), post = createPost(renderer);
+const field = createWaveField();
+const platform = createPlatform(scene), fanbeamTarget = createFanbeamTarget(scene);
+createCyscanTarget(scene); createHprTransponder(scene); const seabed = createSeabed(scene);
+const ship = createVessel(scene), thrusters = ship.userData.thrusters;
+const shipLights = createShipLights(ship), rigLights = createPlatformLights(platform);
+mergeStatic(platform, { name: 'platformStatic', isDynamic: (o) => o.isPoints || o.isLight });
+// Small things are not drawn a second time in the sea's mirror (layer 1 = seen by the real camera only)
+for (const root of [ship, platform]) root.traverse((o) => { if (o.isMesh && /insideBridge|railYellow|^steel$|lampLens|wire|rubber|brass|^frame$|fireRed|orange/.test(o.material?.name || '')) o.layers.set(1); });
+const flare = createFlareFlame(scene, platform.getObjectByName('flareTip')), wash = createPropWash(scene), rain = createRain(scene), spray = createSpray(scene, sky, sea.uniforms.uFoamTex.value);
+let flash = 0; const lightning = createLightning(scene, (f) => { flash = f; });
+const cams = createCameraRig(renderer.domElement); cams.attachShip(ship); cams.camera.layers.enable(1);
+const explain = createExplain(scene, ship);
 
-const platform = createPlatform(scene);
-const buoy = createBuoy(scene);
-createSeabed(scene);                                  // at the water depth (the HPR transponder stands on it)
-const fanbeamTarget = createFanbeamTarget(scene);   // reflector on the platform
-const cyscanTarget = createCyscanTarget(scene);     // prism target for the CyScan laser
-const hprTransponder = createHprTransponder(scene); // acoustic beacon on the seabed
-const vesselMesh = createVessel(scene);
-const thrusters = vesselMesh.userData.thrusters;    // setThrusterVisual / getThrusterVisual
-const propWash = createPropWash(scene);              // bubbles + surface wake behind running thrusters
-const trail = createTrail(scene);                    // yellow track of the last 2 minutes
-const weatherArrows = createWeatherArrows(scene);    // wind and current arrows on the water
-const setpointMarker = createSetpointMarker(scene);  // DP setpoint ring on the water
+// Sun shadows: one big sharp shadow picture over ship and rig
+const sun = sky.sunLight, SH = CONFIG.shadow; sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.06;
+Object.assign(sun.shadow.camera, { left: -SH.half, right: SH.half, top: SH.half, bottom: -SH.half, near: 10, far: 900 });
 
-const cams = createCameraRig(renderer.domElement);
-handleResize(renderer, cams.resize);
+function setQuality(name) {
+  quality = Q[name] ? name : 'High'; const q = Q[quality];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio * q.pixelRatio, 2)); post.setQuality(q); sea.setMirror(q.mirror > 0, q.mirror || 0.25);
+  sun.shadow.mapSize.set(q.shadow, q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; rain.build(q.rain);
+  resize();
+}
+function resize() {
+  const w = holder.clientWidth || 2, h = holder.clientHeight || 2, r = renderer.getPixelRatio();
+  renderer.setSize(w, h); cams.resize(w, h); post.resize(Math.round(w * r), Math.round(h * r)); sea.resize(Math.round(w * r), Math.round(h * r));
+}
+new ResizeObserver(resize).observe(holder);
 
+// ---------- Simulator link ----------
+const link = createLink({ owner: true }), buffer = [];
+link.onState((s) => { buffer.push(s); if (buffer.length > 12) buffer.shift(); });
+const choose = (n) => { chosen = true; setQuality(n); try { localStorage.setItem('dpsim2.quality', n); } catch { /* fine */ } };
+const ui = createScreen({ link, cams, sky, setQuality: choose, quality: () => quality, canvas: renderer.domElement, guides: explain });
+const deck = createDeck({ link, panel: document.getElementById('panel'), strip: document.getElementById('strip') });
 
-// Labels (key L): every named DP part + thruster position, and the Fanbeam target
-const labels = createLabels(document.getElementById('labels'), [...findLabelled(vesselMesh), fanbeamTarget, cyscanTarget, hprTransponder]);
-
-// Thruster machines + thrust allocation (Level 6)
-const thrusterModel = createThrusterModel();
-const allocator = createAllocator(thrusterModel);
-
-// Weather (Level 7): wind, gusts, current, waves + panel (key V)
-const env = createEnvironment();
-const weatherPanel = createWeatherPanel(document.getElementById('weatherPanel'), env);
-
-// DP sensors + navigation (Level 8)
-const sensors = createSensors();
-const nav = createNavigation(sensors);
-const sensorPanel = createSensorPanel(document.getElementById('sensorPanel'), sensors, nav);
-
-// DP controller + panel (Level 9)
-const dp = createDpController();
-
-
-// ---------- Keys ----------
-// Normal keys: W A S D / arrows + Q E (joystick, in joystick.js), C next view, ? help, Esc close.
-// Old test keys only with CONFIG.ui.debugKeys = true (camera keys 0-8 are in cameras.js).
-window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.altKey || e.metaKey) return;   // typing, sliders, browser shortcuts
-  const k = e.key.toLowerCase();
-  if (e.key === '?') help.toggle();                      // help overlay
-  if (e.key === 'Escape') { help.close(); weatherPopup.close(); settings.close(); }
-  if (k === 'c') topBar.nextView();                      // next camera view
-  if (!CONFIG.ui.debugKeys) return;
-  if (k === 'l') labels.toggle();                        // labels on/off
-  if (k === 'v') weatherPopup.toggle();                  // weather pop-up
-  if (k === 'k') sensorPanel.toggle();                   // sensor debug panel (true vs estimate) on/off
-  if (k === 'r') resetAll();                             // put the ship back at the start
-});
-const targetWorld = new THREE.Vector3();
-
-
-// ---------- Vessel physics (the "truth": where the ship really is) ----------
-const physics = createVesselPhysics({ hullDisplacementTonnes: vesselMesh.userData.hull.displacementTonnes });
-const ship = physics.state;            // { north, east, headingDeg, u, v, r }
-
-function resetAll() { events.add('INFO', 'Ship reset to the start position'); physics.reset(); trail.clear(); dp.setMode('OFF'); sensors.clearReadings(); nav.reset(); if (opConsole) opConsole.clearFootprint(); }
-let opConsole = null;                  // made below, once runDpTest exists
-
-// ---------- One physics step ----------
-const PHYSICS_DT = 1 / CONFIG.sim.physicsHz;   // 0.02 s
-let simTime = 0;                               // s, simulated time since start
-
-const disturbance = createDisturbance();       // "Push the ship" (Visitor mode)
-
-const STEPS_PER_DP = Math.round(CONFIG.sim.physicsHz / CONFIG.sim.dpHz);   // 5 physics steps per DP cycle
-let stepCount = 0;
-
-// ---------- Level 11: power, drills, consequence analysis, alarms, event log ----------
-const events = createEventLog(() => simTime);
-const power = createPower(thrusterModel);
-const failures = createFailures({ model: thrusterModel, power, sensors, log: events });
-const consequence = createConsequence({ model: thrusterModel, power, dp, log: events });
-let screenTimer = 0, screenFeed = null;
-const BRIDGE_VIEWS = new Set([1, 6, 9]);   // camera views inside the bridge   // live bridge screens (made after the alarms, below)
-const alarms = createAlarms({
-  dp, nav, model: thrusterModel, power, consequence, log: events, getSimTime: () => simTime,
-  getRadii: () => (opConsole ? opConsole.radii() : { warn: CONFIG.console.warningRadius, alarm: CONFIG.console.alarmRadius }),
-});
-const sound = createAlarmSound();
-screenFeed = createBridgeScreenFeed({ nav, dp, thrusterModel, env, alarms, consequence, sensors,
-  platformNE: { north: CONFIG.platform.north, east: CONFIG.platform.east } });
-events.add('INFO', 'Simulator started');
-
-function physicsStep(dt) {
-  // 10 Hz DP cycle: estimate the ship's state from sensor readings, share the demand out
-  if (stepCount % STEPS_PER_DP === 0) {
-    const dtDp = PHYSICS_DT * STEPS_PER_DP;
-    const est = nav.update(dtDp, simTime);           // sensors -> voting -> references -> Kalman (no truth used)
-    const auto = dp.update(dtDp, est, nav.wind(), allocator.result().percent);
-    const opMode = opConsole ? opConsole.mode() : 'JOYSTICK';
-    if (opMode === 'MANUAL') {
-      // MANUAL LEVERS: each lever drives its own thruster; no allocation
-      for (const c of opConsole.leverCommands()) { c.t.cmdThrust = c.thrust; c.t.cmdAngle = c.angle; }
-    } else {
-      // JOYSTICK: stick only. JOYSTICK AUTO HDG: stick ahead/sideways, DP turns. AUTO POSITION: DP does everything.
-      const stick = opConsole ? opConsole.joystick.demand() : { X: 0, Y: 0, N: 0 };
-      const mode = dp.state.mode;
-      const demand = mode === 'OFF' ? stick : mode === 'HEADING' ? { X: stick.X, Y: stick.Y, N: auto.N } : auto;
-      allocator.allocate(demand);
-    }
-    consequence.update(dtDp);                        // DP-2 check (every few seconds, AUTO POSITION only)
-    alarms.update(dtDp);                             // raise / clear alarms
-  }
-  stepCount++;
-
-  // 50 Hz: power plant decides which thrusters have power and how much, then they ramp towards their commands
-  power.update();
-  thrusterModel.update(dt);
-  const f = thrusterModel.forces();
-
-  // Weather: wind + wave drift forces, and the current (moves the water itself)
-  const e = env.update(dt, ship, simTime);
-  const w = env.waterVelocity();
-  physics.setWaterVelocity(w.north, w.east);
-
-  // Total force on the hull moves the ship (+ a "Push the ship" shove, if one is running)
-  const p = disturbance.update(dt);
-  physics.applyForces(f.X + e.X + p.X, f.Y + e.Y + p.Y, f.N + e.N + p.N);
-  physics.step(dt);
-
-  // Sensors take their readings from the new true state
-  const r = env.readout();
-  sensors.update(dt, {
-    ship, motion: env.motion,
-    relWindKn: r.relWindKn, relWindFromDeg: r.relWindFromDeg,
-    hs: env.settings.waveHs,                                // lasers and HPR get worse in big seas
-    thrustLoad: thrusterLoad(),                             // thruster noise disturbs the HPR
-  }, simTime);
-  simTime += dt;
+// Snapshots arrive in steps; draw a moment behind and slide between two of them
+let clock = null; const pose = {}, motion = {};
+const angle = (a, b, f) => a + (((b - a + 540) % 360) - 180) * f;
+function interpolate(dt) {
+  const last = buffer.at(-1); if (!last) return null;
+  const want = last.t - (last.paused ? 0 : 0.05 * Math.max(1, last.speed)); clock = clock === null || Math.abs(clock - want) > 0.5 * Math.max(1, last.speed) ? want : clock + (last.paused ? 0 : dt * last.speed) + (want - clock) * 0.05;
+  let b = last, a = last; for (let i = buffer.length - 1; i > 0; i--) if (buffer[i - 1].t <= clock) { a = buffer[i - 1]; b = buffer[i]; break; }
+  const f = b.t > a.t ? Math.min(1, Math.max(0, (clock - a.t) / (b.t - a.t))) : 1;
+  for (const k of ['north', 'east', 'u', 'v', 'r']) pose[k] = a.true[k] + (b.true[k] - a.true[k]) * f;
+  pose.headingDeg = angle(a.true.headingDeg, b.true.headingDeg, f);
+  for (const k of ['heave', 'roll', 'pitch']) motion[k] = a.motion[k] + (b.motion[k] - a.motion[k]) * f;
+  return last;
 }
 
-// Share of the total thrust in use (0..1): thruster noise is what spoils the HPR's sound pings
-function thrusterLoad() {
-  let used = 0, max = 0;
-  for (const t of thrusterModel.list) { used += Math.abs(t.thrust); max += t.maxThrust; }
-  return max > 0 ? used / max : 0;
-}
-
-// ---------- Main loop ----------
-let accumulator = 0;
-let lastTime = performance.now();
+// ---------- Every frame ----------
+const elevation = (x, z) => field.elevation(x, z, clock), feed = createBridgeFeed(), target = new THREE.Vector3(), water = new THREE.Color(0x0a3a42), above = new THREE.Color();
+let slow = 0, chosen = false; try { chosen = !!localStorage.getItem('dpsim2.quality'); } catch { /* fine */ }
+let prev = performance.now(), screenTimer = 0, frames = 0, fps = 60, seaKey = '', under = false, wet = 0;
+const INSIDE = new Set([1, 6, 9]), screenMats = new Set(); ship.traverse((o) => { if (o.isMesh && o.name.startsWith('scr')) screenMats.add(o.material); });
 
 function frame(now) {
   requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - prev) / 1000); prev = now; if (dt <= 0) return;
+  const s = interpolate(dt); if (!s) return;
+  const E = s.env, w = E.settings, hs = E.now.waveHs, windMs = knotsToMs(E.windKn), to = ((E.windFromDeg + 180) * Math.PI) / 180, wx = Math.sin(to) * windMs, wz = -Math.cos(to) * windMs;
+  // the sea is rebuilt only when the weather setting changes; physics and picture use the same numbers
+  const key = JSON.stringify(E.sea); if (key !== seaKey) { const first = seaKey === '' || E.sea.instant; seaKey = key; field.set(E.sea, E.sea.t0, first); sea.setSea(E.sea, E.sea.t0, first); sky.setWeather(w.waveHs, w.windKn); if (first) sky.jump(); }
 
-  // Real time since last frame, capped (e.g. after switching browser tabs)
-  const frameTime = Math.min((now - lastTime) / 1000, CONFIG.sim.maxFrameTime);
-  lastTime = now;
+  const X = CONFIG.exposure, light = sky.shared.uAmbient.value.y + 0.12 * sky.shared.uSunLight.value.y, exposure = X.key / Math.pow(Math.max(light, X.floor), X.adapt) * (1 + flash * 0.8) * (under ? 1.5 : INSIDE.has(cams.getView()) ? 1.35 : 1);
+  const gain = 0.55 / exposure;                            // lamps, screens and flame are set relative to the camera
+  for (const m of screenMats) m.color.setScalar(gain * 1.5);
 
-  // Pay out the collected time in fixed physics steps
-  accumulator += frameTime * timeScale;               // timeScale 4 = the demo's time-lapse
-  let steps = 0;
-  while (accumulator >= PHYSICS_DT) {
-    physicsStep(PHYSICS_DT);
-    accumulator -= PHYSICS_DT;
-    steps++;
-  }
+  updateVesselMesh(ship, pose, motion);
+  for (const t of s.thrusters) thrusters.setThrusterVisual(t.name, { rpmPercent: t.rpm, angleDeg: t.angle });
+  ship.updateMatrixWorld();
+  ship.userData.update(dt, { fanbeamTargetWorld: fanbeamTarget.getWorldPosition(target), showBeam: false });
+  cams.update(pose, dt);
+  const cam = cams.camera; cam.updateMatrixWorld();
 
-  // Draw
-  updateVesselMesh(vesselMesh, ship, env.motion);   // position, heading + heave / roll / pitch
-  for (const t of thrusterModel.list) thrusters.setThrusterVisual(t.name, thrusterModel.visualFor(t));   // 3D follows ACTUAL thrust/angle
-  vesselMesh.updateMatrixWorld();
-  vesselMesh.userData.update(frameTime, {           // radars, anemometers, Fanbeam aim, CyScan spin
-    fanbeamTargetWorld: fanbeamTarget.getWorldPosition(targetWorld),
-    showBeam: labels.isVisible(),
-    windSpeed: env.readout().relWindKn * 0.5144,     // m/s, spins the anemometer cups
-  });
-  propWash.update(frameTime, thrusters.getEmitters(), (x, z) => env.elevation(x, z, simTime));   // bubbles and wake follow the propellers
-  trail.update(frameTime, ship, (x, z) => env.elevation(x, z, simTime));
-  weatherArrows.update(ship, env);
-  setpointMarker.update(dp.state, (x, z) => env.elevation(x, z, simTime));
-  buoy.position.y = env.elevation(buoy.position.x, buoy.position.z, simTime);   // buoy rides the waves
-  skyParts.setShadowCentre(vesselMesh.position);   // shadows follow the ship
-  // Live bridge screens: refresh 4 times a second, only in the views from inside the bridge
-  // (Bridge, Aft DP, DP screens): from outside they cannot be read, and each refresh
-  // sends 9 pictures to the graphics card, which showed as a small stutter.
-  screenTimer += frameTime;
-  if (screenFeed && screenTimer >= 0.25) {
-    const state = screenFeed.refresh(screenTimer);            // keeps the footprint history going
-    if (BRIDGE_VIEWS.has(cams.getView())) vesselMesh.userData.screens.update(screenTimer, state);
-    screenTimer = 0;
-  }
-  cams.update(ship, frameTime);
-  underwater.update(cams.camera);
-  updateGraphics(frameTime);
-  { // ship pose for the hull foam, bow wave and wake (ocean Reply 3)
-    const hRad = ship.headingDeg * Math.PI / 180;
-    sea.setShip({
-      x: vesselMesh.position.x, z: vesselMesh.position.z, headingDeg: ship.headingDeg,
-      heave: env.motion.heave, rollDeg: env.motion.roll, pitchDeg: env.motion.pitch,
-      vx: ship.u * Math.sin(hRad) + ship.v * Math.cos(hRad),        // East speed, m/s
-      vz: -(ship.u * Math.cos(hRad) - ship.v * Math.sin(hRad)),     // world z = -North
-    });
-  }
-  sea.update(frameTime, env.waveTrains(), vesselMesh.position.x, vesselMesh.position.z, simTime, env.settings.waveHs);
-  sea.setWind(env.settings.windFromDeg, env.settings.windKn * 0.5144);       // true wind drives the chop and ripples
-  sea.setCurrent(env.settings.currentToDeg, env.settings.currentKn * 0.5144);
-  sea.renderReflection(renderer, cams.camera);                               // High quality only
-  renderer.render(scene, cams.camera);
+  sky.update(dt, E.windFromDeg, windMs);
+  const night = sky.night(), dark = Math.max(night, sky.state.time === 'Dusk' ? 0.55 : 0, 0.35 * sky.dark());
+  sun.target.position.set((ship.position.x + platform.position.x) / 2, 8, (ship.position.z + platform.position.z) / 2); sun.position.copy(sun.target.position).addScaledVector(sky.shared.uSunDir.value, 450);
+  const emitters = thrusters.getEmitters(), cd = (w.currentToDeg * Math.PI) / 180, cv = knotsToMs(E.currentKn), cur = { x: Math.sin(cd) * cv, z: -Math.cos(cd) * cv };
+  sea.update(clock, cam); sea.setShip(ship, (pose.headingDeg * Math.PI) / 180); sea.setConditions(hs, windMs, CONFIG.seaLook.hazeMetres / sky.state.haze); sea.uniforms.uFlash.value.setScalar(flash * 2);
+  sea.interaction.update(dt, emitters, ship, cur, elevation, hs, clock);
+  wash.update(dt, emitters); spray.update(dt, ship, elevation, hs, wx, wz, cam, renderer.domElement.height, clock);
+  flare.update(dt, cam, { windFromDeg: E.windFromDeg, windMs, darkness: dark, rendererHeight: renderer.domElement.height, gain });
 
-  labels.update(cams.camera);
-  weatherPanel.update();
-  if (sensorPanelBox.offsetParent) sensorPanel.update(ship);   // true vs estimated, only while it is on screen
-  opConsole.update(frameTime, simTime);
-  if (screenMode === 'VISITOR') visitor.update(frameTime);
-  topBar.update();
-  fps += (1 / Math.max(frameTime, 1e-3) - fps) * 0.05;
-  help.setFps(fps);
-  settings.update(frameTime);
-  demo.update(frameTime);
-  idle.update(frameTime);
-  if (++framesDrawn === 20) startScreen.ready();      // the world is on screen: the start buttons can be used
+  const R = CONFIG.graphics.rain, pour = Math.min(1, Math.max(0, (hs - R.startHs) / (R.fullHs - R.startHs)));
+  wet += (pour - wet) * Math.min(1, dt / (pour > wet ? 12 : 60)); wearUniforms.uRainWet.value = Math.min(1, wet * 1.6);
+  rain.update(dt, cam, hs, -wz, wx, under, sky.shared.uAmbient.value.y * 1.1, INSIDE.has(cams.getView()) ? 13 : 0); lightning.update(dt, cam, hs, under);
+  const h = (pose.headingDeg * Math.PI) / 180, through = Math.hypot(pose.u - cur.x * Math.sin(h) + cur.z * Math.cos(h), pose.v - cur.x * Math.cos(h) - cur.z * Math.sin(h)) / 0.5144;
+  const red = s.alarms.some((a) => a.active && ['posAlarm', 'hdgAlarm', 'posLost', 'deadReck'].includes(a.id)), degraded = s.ca.status === 'FAILED' || s.thrusters.some((t) => t.status !== 'OK');
+  shipLights.update(cam, pose, dark, through, s.mode === 'STANDBY' ? 'off' : red ? 'red' : degraded ? 'yellow' : 'green', gain); rigLights.update(dark, gain);
+
+  // screens inside the wheelhouse: only while the camera is there
+  screenTimer += dt; if (screenTimer > 0.25) { const d = feed(s); if (INSIDE.has(cams.getView())) ship.userData.screens.update(screenTimer, d); screenTimer = 0; }
+
+  explain.update(s, emitters, elevation, gain, INSIDE.has(cams.getView()) || document.body.classList.contains('starting'));
+  under = cam.position.y < elevation(cam.position.x, cam.position.z) - 0.05;
+  scene.getObjectByName('sky').visible = !under; seabed.visible = under;
+  if (under) { above.copy(water).multiplyScalar(0.15 + sky.shared.uAmbient.value.y); scene.fog.color.copy(above); sea.uniforms.uDeep.value.set(above.r, above.g, above.b); scene.fog.density = 0.022; scene.background = above; } else { scene.fog.color.copy(sky.horizon); scene.fog.density = 0.00011 * sky.state.haze; scene.background = null; }
+
+  sea.uniforms.uBelow.value = under ? 1 : 0;
+  renderer.info.reset(); renderer.shadowMap.autoUpdate = true;
+  if (!under) { sea.renderMirror(cam, [seabed, rainMesh()]); renderer.shadowMap.autoUpdate = frames % 2 === 0; }
+  window.sim.dbg = { exposure, clock, amb: sky.shared.uAmbient.value.toArray(), sun: sky.shared.uSunLight.value.toArray(), under, cam: cam.position.toArray() };
+  post.render(scene, cam, { exposure, time: clock });
+  fps += (1 / dt - fps) * 0.05; frames++;
+  // Too slow for this graphics card? Step the quality down by itself (never up, and not after the user chose one)
+  slow = fps < 24 && !document.hidden ? slow + dt : 0;
+  if (slow > 6 && !chosen && frames > 60 && quality !== 'Low') { slow = 0; setQuality(quality === 'High' ? 'Medium' : 'Low'); }
+  if (frames === 3) ui.ready(); ui.update(s, fps, pose);
 }
+const rainMesh = () => scene.children.find((o) => o.isLineSegments);
 
-requestAnimationFrame(frame);
+setQuality(quality);
+sky.setTime('Day');
+sky.ready.then(() => requestAnimationFrame(frame));
 
-// ---------- Click on the water to place the DP setpoint (AUTO POSITION) ----------
-const raycaster = new THREE.Raycaster();
-const seaPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CONFIG.environment.seaLevel);
-const clickPoint = new THREE.Vector3();
-let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { downAt = { x: e.clientX, y: e.clientY }; });
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;   // it was a drag (orbit), not a click
-  if (dp.state.mode !== 'POSITION' || screenMode !== 'OPERATOR') return;   // Operator mode only
-  const r = renderer.domElement.getBoundingClientRect();
-  const ndc = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
-  raycaster.setFromCamera(ndc, cams.camera);
-  if (!raycaster.ray.intersectPlane(seaPlane, clickPoint)) return;
-  const north = -clickPoint.z, east = clickPoint.x;
-  if (Math.hypot(north - ship.north, east - ship.east) > 500) return;   // ignore clicks near the horizon
-  dp.setSetpoint(north, east);
-});
-
-// ---------- Test mode: 5 minutes of Rough weather on DP, run as fast as possible ----------
-// Uses the TRUE position only to score the result (like an examiner with a tape measure).
-function runDpTest(minutes = 5) {
-  resetAll();
-  env.applyPreset('Rough');
-  weatherPanel.refresh();
-  const heading = dp.state.setpoint.headingDeg || 0;
-  ship.headingDeg = heading;
-  const steps = (s) => { for (let i = 0; i < s * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); };
-  steps(5);                                            // let the sensors and Kalman filter start
-  dp.setMode('POSITION', nav.estimate());
-  dp.setHeading(heading);
-  const sp = { ...dp.state.setpoint };
-  let maxPos = 0, maxHdg = 0, maxPosLate = 0, sumLoad = 0, n = 0;
-  const total = minutes * 60 * CONFIG.sim.physicsHz;
-  for (let i = 0; i < total; i++) {
-    physicsStep(PHYSICS_DT);
-    const ep = Math.hypot(ship.north - sp.north, ship.east - sp.east);
-    const eh = Math.abs(((ship.headingDeg - sp.headingDeg + 540) % 360) - 180);
-    maxPos = Math.max(maxPos, ep); maxHdg = Math.max(maxHdg, eh);
-    if (i > 60 * CONFIG.sim.physicsHz) maxPosLate = Math.max(maxPosLate, ep);
-    sumLoad += thrusterModel.list.reduce((s, t) => s + Math.abs(t.thrust) / t.maxThrust, 0) / thrusterModel.list.length; n++;
-  }
-  const text = `5-min Rough test at heading ${Math.round(sp.headingDeg)}° (${dp.gains().name} gains): `
-    + `largest position error ${maxPos.toFixed(2)} m (${maxPosLate.toFixed(2)} m after the first minute), `
-    + `largest heading error ${maxHdg.toFixed(2)}°, average thruster load ${(100 * sumLoad / n).toFixed(0)} %.`;
-  console.log(text);
-  return text + (maxPos > 5 ? ' Tip: press Head into weather two or three times, then run the test again.' : '');
-}
-
-// ---------- Operator console (Level 10): right third of the screen ----------
-opConsole = createConsole(document.getElementById('console'), {
-  dp, nav, sensors, env, model: thrusterModel,
-  power, failures, consequence, alarms, events, sound, resetShip: () => resetAll(), runTest: () => {
-    const text = runDpTest();
-    opConsole.setMode('AUTO');                         // the test leaves the ship on DP
-    return text;
-  },
-});
-
-// ---------- Screen redesign: Weather pop-up, Help, top bar, Visitor / Operator ----------
-const weatherPopup = createWeatherPopup(document.getElementById('weatherPanel'), events, env);
-const help = createHelpOverlay();
-// The "true vs estimate" debug panel lives at the bottom of the console's Sensors tab now
-const sensorPanelBox = document.getElementById('sensorPanel');
-opConsole.instructorSlot.appendChild(sensorPanelBox);
-sensorPanelBox.hidden = false;
-let fps = 60;
-
-// ---------- Level 12: graphics effects, quality, settings ----------
-const atmosphere = createAtmosphere({ scene, renderer, skyParts, sea, underwater, env });
-const rain = createRain(scene);
-const spray = createSplash(scene, sea);              // bow slam, hull side and stern splash, spindrift
-const shipLights = createShipLights(vesselMesh);
-const platformLights = createPlatformLights(platform);
-// Speed-up: the platform never moves, so its ~1,000 parts are joined into one mesh per material
-// (after the platform lights, which look at the separate parts to place the red obstruction lights)
-mergeStatic(platform, { name: 'platformStatic', isDynamic: (o) => o.isPoints || o.isLight });
-const flareFlame = createFlareFlame(scene, platform.getObjectByName('flareTip'));
-const deckWater = createDeckWater(vesselMesh);      // wet deck, rain splashes, green water
-const lightning = createLightning(scene, skyParts, renderer, sea);
-cams.attachShip(vesselMesh);                         // so on-board views can roll with the ship
-const graphics = createGraphics({ renderer, scene, skyParts, atmosphere, rain, spray, shipLights, platformLights, propWash, cams, deckWater, lightning, sea });
-const settings = createSettingsPopup(graphics, () => fps);
-let timeScale = 1, framesDrawn = 0;
-
-// DP alert lamp colour from what the DP knows (green normal, yellow degraded, red position at risk)
-function dpAlertStatus() {
-  if (dp.state.mode === 'OFF') return 'off';
-  const red = ['posAlarm', 'hdgAlarm', 'posLost', 'deadReck'];
-  if (alarms.list.some((a) => a.active && red.includes(a.id))) return 'red';
-  const degraded = consequence.result.status === 'FAILED' || thrusterModel.list.some((t) => !t.available)
-    || Object.values(power.state.buses).some((b) => !b.alive);
-  return degraded ? 'yellow' : 'green';
-}
-
-let lastSprayDark = -1;
-function updateGraphics(dt) {
-  const ws = env.settings;
-  const toward = (ws.windFromDeg + 180) * Math.PI / 180, wv = ws.windKn * 0.5144;
-  const windN = wv * Math.cos(toward), windE = wv * Math.sin(toward);
-  atmosphere.update(dt);
-  flareFlame.update(dt, cams.camera, { windFromDeg: ws.windFromDeg, windMs: wv, darkness: atmosphere.darkness(), rendererHeight: renderer.domElement.height });
-  lightning.update(dt, cams.camera, ws.waveHs, underwater.isUnderwater());   // after atmosphere: adds the flash on top
-  rain.update(dt, cams.camera, ws.waveHs, windN, windE, underwater.isUnderwater());
-  {
-    const hRad = ship.headingDeg * Math.PI / 180;
-    spray.update(dt, {
-      x: vesselMesh.position.x, z: vesselMesh.position.z, headingDeg: ship.headingDeg,
-      heave: env.motion.heave, rollDeg: env.motion.roll, pitchDeg: env.motion.pitch,
-      vx: ship.u * Math.sin(hRad) + ship.v * Math.cos(hRad),
-      vz: -(ship.u * Math.cos(hRad) - ship.v * Math.sin(hRad)),
-    }, { fromDeg: ws.windFromDeg, speedMs: wv }, { simTime, Hs: ws.waveHs, cameraPos: cams.camera.position });
-    const dk = atmosphere.darkness();
-    if (dk !== lastSprayDark) { lastSprayDark = dk; spray.setDarkness(dk); }   // grey droplets at night, no glow
-  }
-  const R = CONFIG.graphics.rain, rainAmount = Math.min(1, Math.max(0, (ws.waveHs - R.startHs) / (R.fullHs - R.startHs)));
-  deckWater.update(dt, rainAmount, (x, z) => env.elevation(x, z, simTime));
-  // speed through the water (for the navigation lights): ship velocity minus the current
-  const h = ship.headingDeg * Math.PI / 180, w = env.waterVelocity();
-  const vN = ship.u * Math.cos(h) - ship.v * Math.sin(h) - w.north, vE = ship.u * Math.sin(h) + ship.v * Math.cos(h) - w.east;
-  const dark = atmosphere.darkness();
-  shipLights.update(cams.camera, ship, dark, Math.hypot(vN, vE) / 0.5144, dpAlertStatus());
-  platformLights.update(dark);
-}
-
-const visitor = createVisitorScreen(document.getElementById('visitor'), {
-  dp, nav, env, model: thrusterModel, failures, disturbance, consequence, events, weatherPanel,
-  resetShip: () => resetAll(),
-  setAuto: () => opConsole.setMode('AUTO'),
-  paused: () => demo.running(),
-});
-const demo = createDemo({
-  env, dp, nav, failures, consequence, cams, events, opConsole,
-  getMode: () => screenMode,
-  resetShip: () => resetAll(),
-  setAuto: () => opConsole.setMode('AUTO'),
-  setTimeScale: (k) => { timeScale = k; },
-});
-const idle = createIdle({ cams, isAllowed: () => screenMode === 'VISITOR' && !demo.running() && graphics.state.effects.idleOrbit && !startScreen.isOpen() });
-const topBar = createTopBar(document.getElementById('topBar'), {
-  cams, weather: weatherPopup, help, labels,
-  toggleCargo: () => vesselMesh.userData.toggleCargo(),
-  onMode: (m) => setScreenMode(m),
-  settings, demo,
-});
-
-let screenMode = null;
-function setScreenMode(m) {
-  if (m === screenMode) return;
-  screenMode = m;
-  document.body.classList.toggle('mode-visitor', m === 'VISITOR');
-  document.body.classList.toggle('mode-operator', m === 'OPERATOR');
-  document.documentElement.style.setProperty('--console-w', m === 'VISITOR' ? '0px' : `${CONFIG.console.widthPercent}vw`);
-  opConsole.setQuiet(m === 'VISITOR');               // no alarm beeps for visitors
-  topBar.setMode(m);
-  if (m === 'VISITOR') { help.close(); if (labels.isVisible()) labels.toggle(); }
-  events.add('MODE', `Screen: ${m === 'VISITOR' ? 'Visitor' : 'Operator'} mode`);
-  window.dispatchEvent(new Event('resize'));         // the 3D view changes size
-}
-setScreenMode(CONFIG.ui.startMode);
-
-// Title screen over everything until the first click (which also unlocks the alarm sound)
-const startScreen = createStartScreen({
-  onVisitor: () => setScreenMode('VISITOR'),
-  onDemo: () => { setScreenMode('VISITOR'); demo.start(); },
-  onOperator: () => setScreenMode('OPERATOR'),
-});
-
-// Handy for testing from the Chrome console, e.g.  sim.setSun(5, 270)
-window.sim = {
-  sea, renderer, cams,                                    // renderer.info shows draw calls and triangles
-  ship, physics, setSun: skyParts.setSun, setView: cams.setView, scene, vessel: vesselMesh, getSimTime: () => simTime,
-  thrusterModel, allocator,                            // e.g. sim.thrusterModel.byName.bowTunnel1.available = false
-  env,                                                 // e.g. sim.env.applyPreset('Rough')
-  sensors, nav,                                        // e.g. sim.sensors.setFault('gyro2', 'jump')
-  dp, runDpTest,                                       // e.g. sim.runDpTest()
-  console: opConsole,                                  // e.g. sim.console.setMode('AUTO')
-  power, failures, consequence, alarms, events,        // e.g. sim.failures.blackout('B', true)
-  setScreenMode, disturbance, visitor,                 // e.g. sim.setScreenMode('OPERATOR')
-  graphics, atmosphere, demo, spray, deckWater, lightning,                   // e.g. sim.graphics.setTime('Night'), sim.demo.start()
-  getTimeScale: () => timeScale,
-  fastForward: (seconds) => { for (let i = 0; i < seconds * CONFIG.sim.physicsHz; i++) physicsStep(PHYSICS_DT); },   // e.g. sim.fastForward(60)
-};
+// For tests from the Chrome console: sim.link.send('preset', 'Rough'), sim.renderer.info.render
+window.sim = { link, scene, cams, sky, sea, renderer, ship, field, setQuality, pose, deck, explain, frames: () => frames };

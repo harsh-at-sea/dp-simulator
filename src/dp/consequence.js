@@ -94,7 +94,7 @@ export function createConsequence({ model, power, dp, log }) {
     } else {
       const w = bad.reduce((a, b) => (a.percent[a.worstAxis] <= b.percent[b.worstAxis] ? a : b));
       result.status = 'FAILED';
-      result.text = `${w.name} would cause DRIFT-OFF: only ${w.percent[w.worstAxis].toFixed(0)} % of the ${AXIS[w.worstAxis]} force left`;
+      result.text = `${w.name} would cause drift-off, only ${w.percent[w.worstAxis].toFixed(0)} % of the ${AXIS[w.worstAxis]} force left`;
     }
     if (before !== result.status) log.add('CA', `Consequence analysis ${result.status}: ${result.text}`);
     return result;

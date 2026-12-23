@@ -1,0 +1,139 @@
+// =============================================================
+// core.js — the whole simulator without any graphics.
+//
+//   50 x a second : thrusters, weather and the ship's motion (truth)
+//   10 x a second : the DP computer: sensors -> voting -> references ->
+//                   Kalman filter -> controller -> thrust allocation
+//
+// It runs in its own thread (worker.js), like a real DP computer in its
+// cabinet. The 3D view and the DP console are only windows on it: they
+// send COMMANDS in, and get a SNAPSHOT back 30 times a second.
+// =============================================================
+
+import { CONFIG } from '../config.js';
+import { createVesselPhysics } from './physics.js';
+import { createThrusterModel } from './thrusterModel.js';
+import { createAllocator } from './allocation.js';
+import { createEnvironment } from './environment.js';
+import { createPower } from './power.js';
+import { createDisturbance } from './disturbance.js';
+import { createSensors } from '../dp/sensors.js';
+import { createNavigation } from '../dp/navigation.js';
+import { createDpController } from '../dp/controller.js';
+import { createFailures } from '../dp/failures.js';
+import { createConsequence } from '../dp/consequence.js';
+import { createCapability } from '../dp/capability.js';
+import { createAlarms } from '../dp/alarms.js';
+import { createEventLog } from '../dp/eventLog.js';
+import { DEG2RAD, wrap360, wrap180 } from '../utils/units.js';
+
+export const PHYSICS_DT = 1 / CONFIG.sim.physicsHz;
+const STEPS_PER_DP = Math.round(CONFIG.sim.physicsHz / CONFIG.sim.dpHz);
+
+export function createSimulator() {
+  let t = 0, steps = 0, mode = 'STANDBY', radii = { warn: CONFIG.console.warningRadius, alarm: CONFIG.console.alarmRadius };
+  const physics = createVesselPhysics(), ship = physics.state, thr = createThrusterModel(), alloc = createAllocator(thr);
+  const env = createEnvironment(), sensors = createSensors(), nav = createNavigation(sensors), dp = createDpController();
+  const events = createEventLog(() => t), power = createPower(thr), failures = createFailures({ model: thr, power, sensors, log: events });
+  const consequence = createConsequence({ model: thr, power, dp, log: events }), capability = createCapability(thr), push = createDisturbance();
+  const alarms = createAlarms({ dp, nav, model: thr, power, consequence, log: events, getSimTime: () => t, getRadii: () => radii });
+  const stick = { x: 0, y: 0, n: 0 }, levers = Object.fromEntries(thr.list.map((q) => [q.name, { thrust: 0, angle: 0 }]));
+  const pose = { north: 0, east: 0, headingDeg: 0, u: 0, v: 0, r: 0 };            // where the ship really is, wave movement included
+  events.add('INFO', 'Simulator started');
+
+  function dpCycle(dt) {
+    const est = nav.update(dt, t, { thrust: thr.forces(false) });                  // only readings go in here, never the truth
+    const auto = dp.update(dt, est, nav.wind());
+    const J = CONFIG.joystick, js = { X: stick.x * J.maxSurge, Y: stick.y * J.maxSway, N: stick.n * J.maxYaw };
+    if (mode === 'MANUAL') for (const q of thr.list) { q.cmdThrust = (levers[q.name].thrust / 100) * q.maxThrust; q.cmdAngle = levers[q.name].angle; }
+    else if (mode === 'STANDBY') for (const q of thr.list) q.cmdThrust = 0;
+    else alloc.allocate(mode === 'JOYSTICK' ? js : mode === 'JS_HDG' ? { X: js.X, Y: js.Y, N: auto.N } : auto);
+    consequence.update(dt); alarms.update(dt);
+    if (steps % (STEPS_PER_DP * 2) === 0) capability.update(est.current.speedKn);
+  }
+
+  function shipPointElevation(q) {                                                // water above a propeller shaft
+    const h = ship.headingDeg * DEG2RAD, n = pose.north + q.x * Math.cos(h) - q.y * Math.sin(h), e = pose.east + q.x * Math.sin(h) + q.y * Math.cos(h);
+    const lift = env.motion.heave + q.x * env.motion.pitch * DEG2RAD - q.y * env.motion.roll * DEG2RAD;
+    return q.z + env.elevation(e, -n, t) - lift;
+  }
+
+  function step() {
+    const dt = PHYSICS_DT;
+    if (steps % STEPS_PER_DP === 0) dpCycle(dt * STEPS_PER_DP);
+    steps++;
+    power.update(); thr.update(dt);
+    const w = env.waterVelocity(), h = ship.headingDeg * DEG2RAD, c = Math.cos(h), s = Math.sin(h);
+    if (steps % 5 === 0) thr.updateLosses({ u: ship.u - w.north * c - w.east * s, v: ship.v + w.north * s - w.east * c }, shipPointElevation);
+    const f = thr.forces(), e = env.update(dt, ship, t), p = push.update(dt);
+    physics.setWaterVelocity(w.north, w.east);
+    physics.applyForces(f.X + e.X + p.X, f.Y + e.Y + p.Y, f.N + e.N + p.N);
+    physics.step(dt);
+    const wv = env.wave;
+    Object.assign(pose, { north: ship.north + wv.surge * c - wv.sway * s, east: ship.east + wv.surge * s + wv.sway * c, headingDeg: wrap360(ship.headingDeg + wv.yawDeg), u: ship.u, v: ship.v, r: ship.r });
+    const r = env.readout();
+    let used = 0, max = 0; for (const q of thr.list) { used += Math.abs(q.thrust); max += q.maxThrust; }
+    sensors.update(dt, { ship: pose, motion: env.motion, relWindKn: r.relWindKn, relWindFromDeg: r.relWindFromDeg, hs: env.now.waveHs, thrustLoad: used / max }, t);
+    t += dt;
+  }
+
+  const MODE_NAME = { STANDBY: 'Standby', MANUAL: 'Manual levers', JOYSTICK: 'Joystick', JS_HDG: 'Joystick, auto heading', AUTO: 'Auto position' };
+  function setMode(m) {
+    if (!MODE_NAME[m] || m === mode) return { ok: true };
+    const est = nav.estimate();
+    if ((m === 'AUTO' && !est.valid) || (m === 'JS_HDG' && !est.headingValid)) { events.add('INFO', `${MODE_NAME[m]} refused: no valid position or heading`); return { ok: false }; }
+    if (m === 'MANUAL') for (const q of thr.list) levers[q.name] = { thrust: Math.round((q.cmdThrust / q.maxThrust) * 100), angle: Math.round(q.angle) };   // levers start where the thrusters are
+    if (mode === 'JS_HDG' && m === 'AUTO') { /* heading setpoint is kept */ }
+    dp.setMode(m === 'AUTO' ? 'POSITION' : m === 'JS_HDG' ? 'HEADING' : 'OFF', est);
+    mode = m; events.add('MODE', MODE_NAME[m]); return { ok: true };
+  }
+  function reset() {
+    physics.reset(); Object.assign(pose, ship); setMode('STANDBY'); sensors.clearReadings(); nav.reset(); failures.resetAll(); Object.assign(stick, { x: 0, y: 0, n: 0 });
+    for (const q of thr.list) q.thrust = 0;
+    events.add('INFO', 'Ship put back at the start position');
+  }
+
+  // Everything a window may ask for. Each one is also a line in the event log where it matters.
+  const commands = {
+    mode: (m) => setMode(m), stick: (x, y, n) => Object.assign(stick, { x, y, n }),
+    lever: (name, thrust, angle) => { if (levers[name]) Object.assign(levers[name], { thrust, angle }); },
+    setpoint: (n, e) => { dp.setSetpoint(n, e); events.add('MODE', `Position setpoint ${n.toFixed(1)} N ${e.toFixed(1)} E`); },
+    move: (ahead, stbd) => { const h = dp.state.target.headingDeg * DEG2RAD; dp.moveSetpoint(ahead * Math.cos(h) - stbd * Math.sin(h), ahead * Math.sin(h) + stbd * Math.cos(h)); events.add('MODE', `Move: ${ahead} m ahead, ${stbd} m to starboard`); },
+    hold: () => { const e = nav.estimate(); dp.setSetpoint(e.north, e.east); dp.setHeading(e.headingDeg); events.add('MODE', 'Present position and heading taken as setpoint'); },
+    heading: (d) => { dp.setHeading(d); events.add('MODE', `Heading setpoint ${String(Math.round(wrap360(d))).padStart(3, '0')}°`); },
+    vane: (on) => { dp.setVane(on); events.add('MODE', on ? 'Auto weathervane on' : 'Auto weathervane off'); },
+    limits: (speed, turn) => dp.setMoveLimits(speed, turn), gains: (g) => { dp.setGains(g); events.add('MODE', `Gain ${g}`); },
+    radii: (warn, alarm) => { radii = { warn, alarm }; },
+    reference: (name, on) => { nav.references.setEnabled(name, on); events.add('MODE', `${sensors.byName[name].label} ${on ? 'enabled' : 'disabled'}`); },
+    ack: (id) => (id ? alarms.ack(id) : alarms.ackAll()), busTie: (on) => { power.setBusTie(on); events.add('POWER', `Bus tie ${on ? 'CLOSED' : 'OPEN'}`); },
+    generator: (name, online) => failures.tripGenerator(name, !online),
+    weather: (v) => env.set(v), preset: (name, atOnce) => { env.applyPreset(name, atOnce); events.add('INFO', `Weather: ${name}`); },
+    fail: (kind, ...a) => failures[kind]?.(...a), clearFailures: () => failures.resetAll(), push: (side) => { push.push(side); events.add('DRILL', 'Ship pushed sideways'); }, reset,
+  };
+  function command(name, ...args) { return commands[name] ? commands[name](...args) : undefined; }
+
+  // ---------- Snapshot: plain numbers and texts only, so it can be sent to other windows ----------
+  let sentEvents = 0;
+  function snapshot() {
+    const e = nav.estimate(), s = dp.state, v = nav.voting.out, r = env.readout();
+    const f = thr.forces(false);
+    return {
+      t, mode, true: { ...pose }, motion: { heave: env.motion.heave, roll: env.motion.roll, pitch: env.motion.pitch },
+      est: { ...e, bias: { ...e.bias }, wave: { ...e.wave }, current: { ...e.current } },
+      dp: { vane: s.vane, setpoint: { ...s.setpoint }, target: { ...s.target }, error: { ...s.error }, demand: { ...s.demand }, parts: s.parts, gain: dp.gains().name, speed: s.moveSpeed, turn: s.turnRate, alloc: { ...alloc.result().percent } },
+      thrust: f, stick: { ...stick }, radii: { ...radii },
+      thrusters: thr.list.map((q) => { const vis = thr.visualFor(q); return { name: q.name, label: q.label, type: q.type, bus: q.bus, max: q.maxThrust, thrust: q.thrust, angle: q.angle, cmdThrust: q.cmdThrust, cmdAngle: q.cmdAngle, rpm: vis.rpmPercent, loss: q.loss, status: q.status, tripped: q.tripped, kw: power.drawKw(q), lever: { ...levers[q.name] }, forbidden: q.forbiddenCentre }; }),
+      power: { tie: power.state.busTieClosed, buses: Object.values(power.state.buses).map((b) => ({ ...b })), gens: power.state.gens.map((g) => ({ ...g })) },
+      refs: nav.references.list().map((q) => ({ name: q.name, label: q.label, status: q.status, weight: q.weight, enabled: q.enabled, pos: q.pos ? { ...q.pos } : null, sigma: Math.sqrt(q.variance) })),
+      vote: { heading: { ...v.heading }, wind: { ...v.wind }, mru: { ...v.mru }, sensors: { ...v.sensorStatus } },
+      sensors: sensors.list.map((q) => ({ name: q.name, label: q.label, kind: q.kind, reading: q.reading ? { ...q.reading } : null })),
+      env: { settings: { ...env.settings }, now: { ...env.now }, windKn: r.windNowKn, windFromDeg: r.windNowFromDeg, relWindKn: r.relWindKn, relWindFromDeg: r.relWindFromDeg, currentKn: r.currentNowKn, sea: env.sea(), wave: { ...env.wave } },
+      ca: { status: consequence.result.status, text: consequence.result.text, cases: consequence.result.cases }, cap: capability.result,
+      alarms: alarms.list.map((a) => ({ id: a.id, level: a.level, text: a.text, time: a.time, active: a.active, acked: a.acked })), unacked: alarms.unackedLevel(),
+      failures: { ...failures.active },
+    };
+  }
+  const newEvents = () => { const list = events.entries.slice(sentEvents).map((q) => ({ sim: q.sim, wall: q.wall.getTime(), kind: q.kind, text: q.text })); sentEvents = events.entries.length; return list; };
+  const allEvents = () => events.entries.map((q) => ({ sim: q.sim, wall: q.wall.getTime(), kind: q.kind, text: q.text }));
+  return { step, command, snapshot, newEvents, allEvents, time: () => t, parts: { physics, thr, env, nav, dp, sensors, power, failures, consequence, alarms, capability } };
+}

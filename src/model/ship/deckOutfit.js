@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { HULL_DIMS } from './hullShape.js';
+import { HULL_DIMS, getHalfBreadthAt } from './hullShape.js';
 
 // =============================================================================
 // CARGO DECK OUTFIT (Claude, 20 Dec 2026)
@@ -69,31 +69,28 @@ function containerTexture(baseHex, label, sub, w = 1024, h = 512) {
   return t;
 }
 
-// ---------------- crash rails ----------------
+// ---------------- crash bulwark ----------------
+// A heavy red wall along both sides keeps the cargo off the ship's side. It has long slots (so
+// water runs off and lashings can pass) and stiffeners on the outboard face.
 function buildCrashRails(P, M) {
-  const X = 8.2;                                   // just inboard of the bulwark stays
-  const H = [0.75, 1.45, 2.15];
-  const zFront = 1.4;               // Claude: starts aft of the stair foot (stairs land at z -1.4..-0.4)
-  // uprights at the bulwark-stay stations (every 2.5 m from z 38 forward); gap at the bollards (z 32.8 / 35.2)
-  const posts = [];
-  for (let z = 30.5; z > zFront + 0.5; z -= 2.5) posts.push(z);
-  posts.push(zFront);
-  const runs = [[zFront, 30.5]];
+  const X = 8.2, z0 = 1.4, z1 = 30.6, L = z1 - z0, zc = (z0 + z1) / 2, r = M.railRed;     // stairs land in front of z0
   for (const s of [-1, 1]) {
-    for (const z of posts) {
-      // upright: I-beam look = web + 2 flanges, on a base plate, with a knee brace to the bulwark
-      const x = s * X;
-      P.box(M.railYellow, 0.06, 2.3, 0.22, x, DECK + 1.15, z);
-      P.box(M.railYellow, 0.22, 2.3, 0.04, x, DECK + 1.15, z - 0.11);
-      P.box(M.railYellow, 0.22, 2.3, 0.04, x, DECK + 1.15, z + 0.11);
-      P.box(M.steelDark, 0.5, 0.04, 0.4, x, DECK + 0.02, z);
-      P.tube(M.railYellow, V(x, DECK + 1.6, z), V(s * 8.75, DECK + 0.9, z), 0.05, 6);
+    for (const [y, h] of [[0.32, 0.5], [1.06, 0.5], [1.84, 0.52], [2.42, 0.26]]) P.box(r, 0.09, h, L, s * X, DECK + y, zc);
+    P.box(r, 0.34, 0.06, L, s * X, DECK + 2.58, zc); P.tube(r, V(s * (X - 0.15), DECK + 2.55, z0), V(s * (X - 0.15), DECK + 2.55, z1), 0.07, 10);
+    for (let z = z0; z <= z1 + 0.01; z += L / 14) {
+      P.box(r, 0.3, 2.56, 0.07, s * (X + 0.13), DECK + 1.28, z); P.box(r, 0.14, 2.56, 0.16, s * X, DECK + 1.28, z); P.box(M.steelDark, 0.5, 0.03, 0.34, s * X, DECK + 0.015, z);
+      P.tube(r, V(s * (X + 0.1), DECK + 1.7, z), V(s * 8.78, DECK + 0.95, z), 0.05, 6);
     }
-    for (const [z0, z1] of runs) {
-      for (const h of H) P.tube(M.railYellow, V(s * (X - 0.14), DECK + h, z0), V(s * (X - 0.14), DECK + h, z1), 0.085, 10);
-      // black hazard bands on the top rail every few metres
-      for (let z = z0 + 1.25; z < z1; z += 5) P.tube(M.black, V(s * (X - 0.14), DECK + H[2], z - 0.3), V(s * (X - 0.14), DECK + H[2], z + 0.3), 0.09, 10);
-    }
+    for (let z = z0 + 3; z < z1; z += 6.2) { P.box(M.white, 0.02, 0.2, 0.5, s * (X - 0.05), DECK + 1.84, z); P.box(M.railYellow, 0.28, 0.24, 0.34, s * (X - 0.02), DECK + 0.72, z + 1.4); }   // bay numbers, lashing points
+    // stern quarters: the bulwark sweeps up towards the corner
+    const N = 14, top = (t) => 3.1 + 2.0 * t * t * (3 - 2 * t), hb = (z) => getHalfBreadthAt(z, 3.0);
+    const pos = [], q = (a, b, c, d) => { for (const p of [a, b, c, a, c, d, a, c, b, a, d, c]) pos.push(p.x, p.y, p.z); };
+    for (let i = 0; i < N; i++) { const za = 30.6 + (9.4 * i) / N, zb = 30.6 + (9.4 * (i + 1)) / N, ta = top(Math.min(1, i / 8)), tb = top(Math.min(1, (i + 1) / 8)); for (const o of [0, -0.12]) q(V(s * (hb(za) + o), 3.05, za), V(s * (hb(zb) + o), 3.05, zb), V(s * (hb(zb) + o), tb, zb), V(s * (hb(za) + o), ta, za)); P.tube(r, V(s * (hb(za) - 0.06), ta, za), V(s * (hb(zb) - 0.06), tb, zb), 0.1, 10); }
+    const xa = hb(40) - 0.02; q(V(s * xa, 3.05, 39.98), V(s * 4.6, 3.05, 39.98), V(s * 4.9, 4.7, 39.98), V(s * xa, 5.1, 39.98)); q(V(s * xa, 3.05, 39.86), V(s * 4.6, 3.05, 39.86), V(s * 4.9, 4.7, 39.86), V(s * xa, 5.1, 39.86));
+    P.tube(r, V(s * xa, 5.1, 39.92), V(s * 4.9, 4.7, 39.92), 0.1, 10); P.tube(r, V(s * 4.9, 4.7, 39.92), V(s * 4.55, 3.0, 39.92), 0.1, 10);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); P.add(r, g);
+    for (let z = 32; z < 39.8; z += 1.5) P.box(r, 0.34, 2.6, 0.06, s * (hb(z) - 0.28), 3.4, z);
+    for (const z of [34.6, 37.6]) { P.box(M.black, 0.03, 0.62, 1.7, s * (hb(z) + 0.012), 3.95, z); for (const e of [-0.34, 0.34]) P.box(r, 0.08, 0.08, 1.9, s * (hb(z) + 0.02), 3.95 + e, z); for (const e of [-0.9, 0.9]) P.box(r, 0.08, 0.7, 0.08, s * (hb(z) + 0.02), 3.95, z + e); for (const e of [-0.55, 0, 0.55]) P.tube(M.steelDark, V(s * (hb(z) + 0.03), 3.66, z + e), V(s * (hb(z) + 0.03), 4.24, z + e), 0.06, 10); }    // mooring openings with rollers
   }
 }
 
@@ -267,6 +264,8 @@ export function createDeckOutfit({ cargo = true } = {}) {
   const root = new THREE.Group();
   root.name = 'deckOutfit';
   const M = {
+    railRed: new THREE.MeshStandardMaterial({ color: 0x9c2a1e, roughness: 0.5, metalness: 0.05 }),
+    white: new THREE.MeshStandardMaterial({ color: 0xe6e8e4, roughness: 0.5 }),
     railYellow: new THREE.MeshStandardMaterial({ color: 0xe3b11b, roughness: 0.55, metalness: 0.35 }),
     black: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.6 }),
     steelDark: new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.6, metalness: 0.6 }),
