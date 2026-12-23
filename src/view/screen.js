@@ -3,7 +3,7 @@
 //
 //   top buttons: demonstration, instructor, guides, big picture, full
 //                screen, second window (console.html, for a second monitor)
-//   bottom line: camera views
+//   bottom line: camera views, and at the right how fast time runs (1x, 3x, 5x)
 //   instructor : weather, daylight, failures, push, reset. On a real
 //                ship nobody has these buttons, so they are kept away
 //                from the control panel.
@@ -45,6 +45,9 @@ export function createScreen({ link, cams, sky, setQuality, quality, canvas, gui
   add('Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
   add('Second window', () => window.open('console.html', '_blank', 'noopener,width=1600,height=900')).title = 'The control panel for a second monitor';      // noopener: own process, stays quick even if the 3D is heavy
 
+  // ---------- Sim speed: time runs 1, 3 or 5 times faster. The physics steps stay the same size, there are just more of them ----------
+  const pace = el('div', 'pace'), paceB = [1, 3, 5].map((x) => { const b = el('button', '', `${x}x`); b.title = x === 1 ? 'Real time' : `Time runs ${x} times faster`; b.onclick = () => link.send('speed', x); pace.append(b); return [x, b]; }); pace.prepend(el('span', '', 'Sim speed')); win.append(pace);
+
   // ---------- Click on the sea = proposed position ----------
   const ray = new THREE.Raycaster(), sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p = new THREE.Vector3(); let down = null, asked = null;
   canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
@@ -65,5 +68,5 @@ export function createScreen({ link, cams, sky, setQuality, quality, canvas, gui
 
   addEventListener('keydown', (e) => { if (e.key === 'Escape') { hint.hidden = true; dr.hidden = true; instB.classList.remove('on'); } if (e.key === 'c' && e.target.tagName !== 'INPUT') { const i = VIEWS.findIndex(([n]) => n === cams.getView()); cams.setView(VIEWS[(i + 1) % VIEWS.length][0]); markView(); } });
   let k = 0;
-  return { ready, update(s, fps) { demo.update(s); if (++k % 15 || dr.hidden) return; rows.forEach(([b, on]) => b.classList.toggle('on', !!on(s))); fpsText.textContent = `${Math.round(fps)} pictures a second`; } };
+  return { ready, update(s, fps) { demo.update(s); if (++k % 10 === 0) paceB.forEach(([x, b]) => b.classList.toggle('on', s.speed === x)); if (k % 15 || dr.hidden) return; rows.forEach(([b, on]) => b.classList.toggle('on', !!on(s))); fpsText.textContent = `${Math.round(fps)} pictures a second`; } };
 }

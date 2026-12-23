@@ -8,6 +8,7 @@ Double-click **START SIMULATOR.bat**. Chrome opens by itself. Keep the black win
 - **Watch the demonstration**: a 4-minute show that runs by itself.
 - **Take the controls**: the ship is in the middle, the control panel at the right, the gauges below.
 - **Full screen** gives the biggest panel. **Second window** puts the panel on a second monitor. **Big picture** hides the panel.
+- **Sim speed** (bottom right of the picture): time runs 1x, 3x or 5x. Use 1x to steer by hand, 3x or 5x to watch a drift or a long move.
 - **Guides**: compass ring, laser beams, and green jets that show where each thruster throws its water.
 - **Instructor**: weather, daylight, failures. These are kept off the control panel, because no real ship has them.
 
