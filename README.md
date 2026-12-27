@@ -1,9 +1,14 @@
 # MV AEMA DP simulator, version 2
 
-An 80 m supply ship holds position beside a rig, in a web browser. No internet needed.
+An 80 m supply ship holds position beside a rig, in a web browser.
 
-## Run it
-Double-click **START SIMULATOR.bat**. Chrome opens by itself. Keep the black window open; closing it stops the simulator. Plug the laptop in.
+## ▶ [Open the simulator](https://harsh-at-sea.github.io/dp-simulator/)
+**https://harsh-at-sea.github.io/dp-simulator/**
+
+Best on a laptop or PC, in Chrome.
+
+## Run it without internet
+Download this folder and double-click **START SIMULATOR.bat**. Chrome opens by itself. Keep the black window open; closing it stops the simulator. Plug the laptop in.
 (To work on the code, open this folder in VS Code and use Live Server on `index.html` as before.)
 - **Watch the demonstration**: a 4-minute show that runs by itself.
 - **Take the controls**: the ship is in the middle, the control panel at the right, the gauges below.
