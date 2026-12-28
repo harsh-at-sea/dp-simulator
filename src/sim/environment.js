@@ -56,14 +56,14 @@ export function createEnvironment() {
   function shipInWaves(dt, ship, t) {
     const h = ship.headingDeg * DEG2RAD, fx = Math.sin(h), fz = -Math.cos(h), sx = Math.cos(h), sz = Math.sin(h);   // bow and starboard in world axes
     const x = ship.east, z = -ship.north, m = field.mix(t);
-    let heave = 0, pitch = 0, roll = 0, surge = 0, sway = 0, yaw = 0, eta = 0;
+    let heave = 0, pitch = 0, roll = 0, surge = 0, sway = 0, yaw = 0, eta = 0, energy = 0;
     for (const c of field.components()) {
       const a = c.a0 + (c.a1 - c.a0) * m; if (a < 1e-5) continue;
       const th = c.kx * x + c.kz * z - c.w * t + c.ph, co = Math.cos(th), si = Math.sin(th);
       const kl = c.kx * fx + c.kz * fz, kb = c.kx * sx + c.kz * sz;
       const SL = sinc((kl * L) / 2), SB = sinc((kb * B) / 2), deep = Math.exp(-c.k * T * 0.5);
       const fl = slopeFit((kl * L) / 2), fb = slopeFit((kb * B) / 2);
-      eta += a * co;
+      eta += a * co; energy += a * a;
       heave += a * SL * SB * deep * co;
       pitch += -a * kl * fl * SB * deep * si;
       roll += a * kb * fb * SL * deep * si;
@@ -77,8 +77,10 @@ export function createEnvironment() {
     motion.roll = Math.max(-SM.maxRollDeg, Math.min(SM.maxRollDeg, motion.roll));
     motion.pitch = Math.max(-SM.maxPitchDeg, Math.min(SM.maxPitchDeg, motion.pitch));
     wave.surge = surge * SM.horizontalShare; wave.sway = sway * SM.horizontalShare; wave.yawDeg = yaw * RAD2DEG * SM.horizontalShare;
-    // Wave groups: average of 2 eta^2 over about one group, compared with the long-term average (Hs^2 / 8)
-    const mean = Math.max(0.002, (now.waveHs * now.waveHs) / 8);
+    // Wave groups: average of 2 eta^2 over about one group, compared with the long-term average of
+    // the waves that are really in this sea (the sum of a^2). So the average push is always 1 x the formula,
+    // whichever side the waves come from.
+    const mean = Math.max(0.002, energy);
     envelope += ((2 * eta * eta) / mean - envelope) * (1 - Math.exp(-dt / CONFIG.waves.groupSeconds));
   }
 

@@ -21,7 +21,7 @@ Download this folder and double-click **START SIMULATOR.bat**. Chrome opens by i
 1. The line above the gauges says in plain words what the DP is doing now. Green lamp = holding.
 2. Mode keys must be pressed **twice** (the first press turns amber). **Standby** = DP off. **Levers** = drag the needles on the gauges, one thruster each. **Joystick** = push the whole ship. **Joystick + heading** = you push, the DP keeps the heading. **Auto position** = the DP holds everything. **Bow to weather** = it also turns the bow into the weather.
 3. Move her: the Move keys (10 m), or click on the black screen or on the sea, then **Go**. Less than 45 m from the rig is refused.
-4. Keys under the screen: Position, Thrust, Power, Sensors, Capability, Trends, Alarms. A red dot = look here.
+4. Keys under the screen: Position, Thrust, Power, Sensors, Capability, Trends, Alarms. A red dot = look here. On the Alarms page, click an alarm to read what it means and what to do.
 5. **Capability, Open the plot and table**: the DP capability sheet. A printed copy for three currents is in `docs/`.
 Joystick keys: W A S D to push, Q E to turn. A USB gamepad works too.
 
@@ -42,6 +42,7 @@ Sensors: 5 position references (DGPS 1, DGPS 2, Fanbeam, CyScan, HPR), 3 gyros, 
 | Control panel | `src/panel/deck.js` | Puts the panel together, sends the keys' orders |
 | | `screen.js`, `plot.js` | The black screen and its pages; the position plot |
 | | `gauges.js`, `joystick.js`, `words.js` | Gauges and lamps; the stick; the plain-words line |
+| | `alarmHelp.js` | For every alarm: what it means and what to do |
 | | `capabilitySheet.js` | Capability plot and table, print and save (numbers: `src/dp/capability.js`) |
 | Guides | `src/scene/explain.js` | Ring, beams and jets in the 3D picture |
 | Link | `src/wire/link.js` | How the windows talk to the simulator |
@@ -55,7 +56,7 @@ Every number is in `src/config.js`. **GUESS** marks a model value that is not fr
 `tools/make_textures.py` and `make_cloud_noise.mjs` made the files in `assets/` (no photos, nothing downloaded).
 
 ## Honest limits
-- The capability sheet uses this simulator's own forces, keeps 10 % for gusts and leaves out thrust losses. It is not a class-approved document.
+- The capability sheet uses this simulator's own forces, keeps 10 % for gusts and counts groups of big waves 1.5 times. `test/capabilityCheck.mjs` tests it on the simulated ship: inside the limit she stays within about 5 m, except in big waves from dead astern, where she wanders 10 to 20 m. It is not a class-approved document.
 - The guides (ring, beams, jets) do not exist on a real ship. The "tonnes of weather" is read from the thrusters, which is right while she keeps still.
 - The ship is 80 m at the waterline and about 82 m over the raked bow.
 - She carries two masthead lights, but closer together than COLREG Annex I asks for an 80 m ship; the main mast stands forward to keep the cargo deck clear.

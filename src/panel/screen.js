@@ -8,6 +8,7 @@
 import { el, deg3, hms, line, circle, text } from './parts.js';
 import { createPlot, rigDistance, RIG_LIMIT } from './plot.js';
 import { click } from './sound.js';
+import { alarmHelp } from './alarmHelp.js';
 
 const f0 = (x) => (Number.isFinite(x) ? Math.round(x).toString() : '–'), f1 = (x) => (Number.isFinite(x) ? x.toFixed(1) : '–'), D = Math.PI / 180;
 const REF_KIND = { dgps1: 'Satellite', dgps2: 'Satellite', fanbeam: 'Laser', cyscan: 'Laser', hpr: 'Sound' };
@@ -20,7 +21,7 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   function ask(html, buttons) { asking.innerHTML = html; for (const [t, fn, main] of [...buttons, [buttons.length ? 'Cancel' : 'Close', () => {}]]) { const b = el('button', main ? 'main' : '', t); b.onclick = () => { fn(); asking.hidden = true; proposal = null; plot?.setMark(null); }; asking.append(b); } asking.hidden = false; }
   function propose(n, e) {
     const s = link.state(); if (!s) return; if (s.mode !== 'AUTO') { ask('<p>Press <b>Auto position</b> twice first. Then click where the ship should go.</p>', []); return; }
-    const d = Math.hypot(n - s.est.north, e - s.est.east), brg = Math.atan2(e - s.est.east, n - s.est.north) / D, rig = rigDistance(n, e), min = Math.max(1, Math.round(d / s.dp.speed / 60)); proposal = { n, e }; plot?.setMark(proposal);
+    const d = Math.hypot(n - s.est.north, e - s.est.east), brg = Math.atan2(e - s.est.east, n - s.est.north) / D, rig = rigDistance(n, e), min = Math.max(1, Math.round((d / s.dp.speed + 35) / 60)); proposal = { n, e }; plot?.setMark(proposal);
     ask(rig < RIG_LIMIT ? `<p class="bad">Refused: only ${f0(rig)} m from the rig. The limit is ${RIG_LIMIT} m.</p>` : `<p>Move ${f0(d)} m, bearing ${deg3(brg)}°? About ${min} min.${rig < RIG_LIMIT + 25 ? ` <span class="warn">Only ${f0(rig)} m from the rig.</span>` : ''}</p>`, rig < RIG_LIMIT ? [] : [['Go', () => link.send('setpoint', n, e), true]]);
   }
 
@@ -71,7 +72,7 @@ export function createScreen({ link, events, history, scale, openSheet }) {
       const C = 160, k = 1.42, top = 100, N = s.cap.intact.length, poly = (a, c, fill) => `<polygon points="${a.map((x, i) => `${(C + Math.sin((i / N) * 2 * Math.PI) * Math.min(top, x) * k).toFixed(1)},${(C - Math.cos((i / N) * 2 * Math.PI) * Math.min(top, x) * k).toFixed(1)}`).join(' ')}" fill="${fill ? c : 'none'}" fill-opacity=".14" stroke="${c}" stroke-width="2.4"/>`;
       let g = ''; for (const q of [25, 50, 75, 100]) g += circle(C, C, q * k, 'none', 'var(--grid)') + text(C + 13, C - q * k + 8, q, 12, 'var(--dim)'); g += poly(s.cap.intact, 'var(--ok)') + poly(s.cap.failed, 'var(--warn)', true) + `<path d="M${C} ${C - 24}L${C + 5} ${C - 15}V${C + 22}H${C - 5}V${C - 15}Z" fill="none" stroke="var(--text)" stroke-width="1.4"/>`;
       const a = s.vote.wind.fromDeg * D, kn = s.vote.wind.speedKn; g += circle(C + Math.sin(a) * kn * k, C - Math.cos(a) * kn * k, 6, '#fff'); v.innerHTML = `<svg viewBox="0 0 320 320">${g}</svg>`; const i = Math.round(((s.vote.wind.fromDeg % 360) / 360) * N) % N, ok = kn < s.cap.failed[i];
-      w.innerHTML = `<label>Wind now</label><div class="big">${f0(kn)}<small>knots</small></div><label><i class="led g"></i>All working, she holds</label><div class="big">${f0(s.cap.intact[i])}<small>knots</small></div><label><i class="led a"></i>One switchboard lost</label><div class="big ${ok ? '' : 'bad'}">${f0(s.cap.failed[i])}<small>knots</small></div><p class="note ${ok ? '' : 'bad'}">${ok ? 'The white dot is inside the amber line: safe even after a failure.' : 'The white dot is outside the amber line. Turn the bow into the weather.'}</p>`;
+      w.innerHTML = `<label>Wind now</label><div class="big">${f0(kn)}<small>knots</small></div><label><i class="led g"></i>All working, she holds</label><div class="big">${f0(s.cap.intact[i])}<small>knots</small></div><label><i class="led a"></i>One switchboard lost</label><div class="big ${ok ? '' : 'bad'}">${f0(s.cap.failed[i])}<small>knots</small></div>${s.ca.status === 'OK' || s.ca.status === 'IDLE' ? `<p class="note ${ok ? '' : 'bad'}">${ok ? 'The white dot is inside the amber line: safe even after a failure.' : 'The white dot is outside the amber line. Turn the bow into the weather.'}</p>` : `<p class="note bad">${s.ca.text}.</p>`}`;
     };
   };
 
@@ -85,7 +86,14 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   pages.Alarms = () => {
     const t = el('div', 'pad'), a = el('div'), h = el('h5', '', 'Event log'), b = el('button', 'do small', 'Save as text file'), l = el('div', 'log'); h.append(b); t.append(a, h, l); page.append(t); let shown = -1;
     b.onclick = () => { const x = el('a'); x.href = URL.createObjectURL(new Blob([`DP event log, MV AEMA (simulator)\r\nSaved ${new Date().toLocaleString('en-GB')}\r\n\r\n${events.map((e) => `${hms(e.sim)}  ${e.kind.padEnd(8)} ${e.text}`).join('\r\n')}`], { type: 'text/plain' })); x.download = 'dp-event-log.txt'; x.click(); };
-    return (s) => { a.innerHTML = s.alarms.length ? `<table>${s.alarms.map((q) => `<tr><td>${hms(q.time)}<td class="${q.active ? (q.level === 'alarm' ? 'bad' : 'warn') : 'dim'}">${q.text}${q.active ? '' : ' (over)'}<td>${q.acked ? 'seen' : 'new'}</tr>`).join('')}</table>` : '<p class="ok">No alarms.</p>'; if (events.length !== shown) { shown = events.length; l.textContent = events.slice(-200).reverse().map((e) => `${hms(e.sim)}  ${e.text}`).join('\n'); } };
+    // Click an alarm: what does it mean, and what should the operator do?
+    let openId = null, drawn = '';
+    a.onclick = (e) => { const r = e.target.closest('tr[data-id]'); if (e.target.dataset.back) { link.send('answerReturn', e.target.dataset.back === 'yes'); click(); } else if (r) { click(); openId = openId === r.dataset.id ? '' : r.dataset.id; drawn = ''; if (link.state()) fill(link.state()); } };
+    return (s) => {
+      const first = s.alarms.find((q) => q.active && q.level === 'alarm') || s.alarms.find((q) => q.active) || s.alarms[0], show1 = openId !== null && (openId === '' || s.alarms.some((q) => q.id === openId)) ? openId : first?.id;
+      const html = s.alarms.length ? `<table class="al">${s.alarms.map((q) => { const h = q.id === show1 && alarmHelp(q.id); return `<tr data-id="${q.id}"><td>${hms(q.time)}<td class="${q.active ? (q.level === 'alarm' ? 'bad' : 'warn') : 'dim'}">${q.text}${q.active ? '' : ' (over)'}<td>${q.acked ? 'seen' : 'new'}</tr>${h ? `<tr class="help"><td><td colspan="2"><b>Meaning</b> ${h.means}<br><b>Do</b> ${h.todo}${q.id === 'posBack' && q.active ? '<br><button class="do" data-back="yes">Go back</button> <button class="do" data-back="no">Stay here</button>' : ''}</tr>` : ''}`; }).join('')}</table>` : '<p class="ok">No alarms.</p>';
+      if (html !== drawn) { drawn = html; a.innerHTML = html; }
+      if (events.length !== shown) { shown = events.length; l.textContent = events.slice(-200).reverse().map((e) => `${hms(e.sim)}  ${e.text}`).join('\n'); } };
   };
 
   const buttons = Object.fromEntries(Object.keys(pages).map((n) => { const b = el('button', '', n); b.onclick = () => { click(); show(n); }; soft.append(b); return [n, b]; }));
@@ -94,6 +102,6 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   return { glass, soft, show, ask, propose, page: () => name, update(s) {
     if (proposal && s.mode !== 'AUTO') { asking.hidden = true; proposal = null; plot?.setMark(null); }
     if (name === 'Position' || k++ % 3 === 0) fill(s);
-    buttons.Alarms.classList.toggle('mark', !!s.unacked); buttons.Capability.classList.toggle('mark', s.ca.status === 'FAILED'); buttons.Sensors.classList.toggle('mark', s.refs.some((r) => r.enabled && !r.weight) || Object.values(s.vote.sensors).some((v) => v !== 'OK')); buttons.Power.classList.toggle('mark', s.power.buses.some((b) => !b.alive));
+    buttons.Alarms.classList.toggle('mark', !!s.unacked); buttons.Capability.classList.toggle('mark', !['OK', 'IDLE'].includes(s.ca.status)); buttons.Sensors.classList.toggle('mark', s.refs.some((r) => r.enabled && !r.weight) || Object.values(s.vote.sensors).some((v) => v !== 'OK')); buttons.Power.classList.toggle('mark', s.power.buses.some((b) => !b.alive));
   } };
 }

@@ -35,7 +35,7 @@ export function createSimulator() {
   const physics = createVesselPhysics(), ship = physics.state, thr = createThrusterModel(), alloc = createAllocator(thr);
   const env = createEnvironment(), sensors = createSensors(), nav = createNavigation(sensors), dp = createDpController();
   const events = createEventLog(() => t), power = createPower(thr), failures = createFailures({ model: thr, power, sensors, log: events });
-  const consequence = createConsequence({ model: thr, power, dp, log: events }), capability = createCapability(thr), push = createDisturbance();
+  const consequence = createConsequence({ model: thr, power, dp, nav, log: events }), capability = createCapability(thr), push = createDisturbance();
   const alarms = createAlarms({ dp, nav, model: thr, power, consequence, log: events, getSimTime: () => t, getRadii: () => radii });
   const stick = { x: 0, y: 0, n: 0 }, levers = Object.fromEntries(thr.list.map((q) => [q.name, { thrust: 0, angle: 0 }]));
   const pose = { north: 0, east: 0, headingDeg: 0, u: 0, v: 0, r: 0 };            // where the ship really is, wave movement included
@@ -99,6 +99,7 @@ export function createSimulator() {
     lever: (name, thrust, angle) => { if (levers[name]) Object.assign(levers[name], { thrust, angle }); },
     setpoint: (n, e) => { dp.setSetpoint(n, e); events.add('MODE', `Position setpoint ${n.toFixed(1)} N ${e.toFixed(1)} E`); },
     move: (ahead, stbd) => { const h = dp.state.target.headingDeg * DEG2RAD; dp.moveSetpoint(ahead * Math.cos(h) - stbd * Math.sin(h), ahead * Math.sin(h) + stbd * Math.cos(h)); events.add('MODE', `Move: ${ahead} m ahead, ${stbd} m to starboard`); },
+    answerReturn: (goBack) => { if (dp.answerReturn(goBack)) events.add('MODE', goBack ? 'Going back to the old spot' : 'Staying here: this is the new setpoint'); },   // after POSITION LOST
     hold: () => { const e = nav.estimate(); dp.setSetpoint(e.north, e.east); dp.setHeading(e.headingDeg); events.add('MODE', 'Present position and heading taken as setpoint'); },
     heading: (d) => { dp.setHeading(d); events.add('MODE', `Heading setpoint ${String(Math.round(wrap360(d))).padStart(3, '0')}°`); },
     vane: (on) => { dp.setVane(on); events.add('MODE', on ? 'Auto weathervane on' : 'Auto weathervane off'); },
@@ -120,7 +121,7 @@ export function createSimulator() {
     return {
       t, mode, true: { ...pose }, motion: { heave: env.motion.heave, roll: env.motion.roll, pitch: env.motion.pitch },
       est: { ...e, bias: { ...e.bias }, wave: { ...e.wave }, current: { ...e.current } },
-      dp: { vane: s.vane, setpoint: { ...s.setpoint }, target: { ...s.target }, error: { ...s.error }, demand: { ...s.demand }, parts: s.parts, gain: dp.gains().name, speed: s.moveSpeed, turn: s.turnRate, alloc: { ...alloc.result().percent } },
+      dp: { vane: s.vane, setpoint: { ...s.setpoint }, target: { ...s.target }, oldSpot: s.oldSpot ? { ...s.oldSpot } : null, error: { ...s.error }, demand: { ...s.demand }, parts: s.parts, gain: dp.gains().name, speed: s.moveSpeed, turn: s.turnRate, alloc: { ...alloc.result().percent } },
       thrust: f, stick: { ...stick }, radii: { ...radii },
       thrusters: thr.list.map((q) => { const vis = thr.visualFor(q); return { name: q.name, label: q.label, type: q.type, bus: q.bus, max: q.maxThrust, thrust: q.thrust, angle: q.angle, cmdThrust: q.cmdThrust, cmdAngle: q.cmdAngle, rpm: vis.rpmPercent, loss: q.loss, status: q.status, tripped: q.tripped, kw: power.drawKw(q), lever: { ...levers[q.name] }, forbidden: q.forbiddenCentre }; }),
       power: { tie: power.state.busTieClosed, buses: Object.values(power.state.buses).map((b) => ({ ...b })), gens: power.state.gens.map((g) => ({ ...g })) },

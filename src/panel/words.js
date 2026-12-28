@@ -26,6 +26,7 @@ export function createWords() {
     if (s.mode === 'JOYSTICK') return `You are steering. The DP shares your joystick order between the ${4 - out} thrusters.`;
     if (s.mode === 'JS_HDG') return `You push her with the joystick. The DP holds the heading at ${deg3(s.dp.setpoint.headingDeg)}°.`;
     const go = Math.hypot(s.dp.setpoint.north - s.dp.target.north, s.dp.setpoint.east - s.dp.target.east), turn = Math.abs(((s.dp.setpoint.headingDeg - e.headingDeg + 540) % 360) - 180);
+    if (s.dp.oldSpot) return 'Her position is back. The DP stopped her where she is now and waits for your order: go back, or stay? See the Alarms page.';
     const off = s.dp.error.dist, hurt = dead.length ? `Switchboard ${dead.join(' and ')} is dead. ` : out ? `${out} ${out > 1 ? 'thrusters are' : 'thruster is'} out. ` : '';
     if (off > s.radii.alarm) return `${hurt}She is ${off.toFixed(0)} m off her spot and ${e.speedKn > 0.15 && s.dp.error.dist > 8 ? 'the thrusters are fighting to bring her back.' : 'coming back.'}`;
     if (go > 1) return `Moving to the new position: ${go.toFixed(0)} m to go.`;

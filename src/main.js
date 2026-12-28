@@ -134,7 +134,7 @@ function frame(now) {
   wet += (pour - wet) * Math.min(1, dt / (pour > wet ? 12 : 60)); wearUniforms.uRainWet.value = Math.min(1, wet * 1.6);
   rain.update(dt, cam, hs, -wz, wx, under, sky.shared.uAmbient.value.y * 1.1, INSIDE.has(cams.getView()) ? 13 : 0); lightning.update(dt, cam, hs, under);
   const h = (pose.headingDeg * Math.PI) / 180, through = Math.hypot(pose.u - cur.x * Math.sin(h) + cur.z * Math.cos(h), pose.v - cur.x * Math.cos(h) - cur.z * Math.sin(h)) / 0.5144;
-  const red = s.alarms.some((a) => a.active && ['posAlarm', 'hdgAlarm', 'posLost', 'deadReck'].includes(a.id)), degraded = s.ca.status === 'FAILED' || s.thrusters.some((t) => t.status !== 'OK');
+  const red = s.alarms.some((a) => a.active && ['posAlarm', 'hdgAlarm', 'posLost', 'deadReck'].includes(a.id)), degraded = ['FAILED', 'REFERENCES'].includes(s.ca.status) || s.thrusters.some((t) => t.status !== 'OK');
   shipLights.update(cam, pose, dark, through, s.mode === 'STANDBY' ? 'off' : red ? 'red' : degraded ? 'yellow' : 'green', gain); rigLights.update(dark, gain);
 
   // screens inside the wheelhouse: only while the camera is there

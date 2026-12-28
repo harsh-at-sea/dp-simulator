@@ -20,6 +20,10 @@
 //    If any axis gets less than 98 % (and is short by more than 10 kN, or
 //    400 kN·m for turning), that failure would cause a DRIFT-OFF.
 // 4. RESULT: OK (green) or FAILED (red) with the failure that would do it.
+// 5. DOES SHE KNOW WHERE SHE IS? Thrusters are no use without a position. With no
+//    reference in use the answer is NO POSITION (red). With only one or two the
+//    thruster answer stands, but the class is not met: REFERENCES (yellow). DP-2
+//    work normally needs three references in use.
 // Only meaningful in AUTO POSITION; otherwise the check is idle.
 // =============================================================
 
@@ -28,7 +32,7 @@ import { createAllocator } from '../sim/allocation.js';
 
 const AXIS = { X: 'ahead/astern', Y: 'sideways', N: 'turning' };
 
-export function createConsequence({ model, power, dp, log }) {
+export function createConsequence({ model, power, dp, nav, log }) {
   const C = CONFIG.consequence;
   const avg = { X: 0, Y: 0, N: 0 };
   let timer = 0, started = false;
@@ -65,12 +69,23 @@ export function createConsequence({ model, power, dp, log }) {
     return cases;
   }
 
+  function say(status, text) {
+    const before = result.status; result.status = status; result.text = text;
+    if (before !== status) log.add('CA', `Consequence analysis ${status}: ${text}`);
+  }
+
   // Called by the DP at 10 Hz
   function update(dt) {
     if (dp.state.mode !== 'POSITION') {
       started = false;
       if (result.status !== 'IDLE') { result.status = 'IDLE'; result.text = 'Consequence analysis runs in AUTO POSITION'; result.cases = []; }
       return result;
+    }
+    const est = nav.estimate(), refs = nav.references.list().filter((r) => r.weight > 0).length;
+    // 5. Known at once, no need to wait for the next check
+    if (est.mode === 'DEAD RECKONING' || est.mode === 'POSITION LOST') {
+      say('NO POSITION', est.mode === 'POSITION LOST' ? 'Not DP-2: position is lost, she is not being held' : 'Not DP-2: no position reference, she is held on the ship model only');
+      result.cases = []; timer = 10; return result;      // the weather average from before is kept; first check 10 s after position is back
     }
     // 1. Average DP demand = estimated weather force (start from the present demand)
     const d = dp.state.demand;
@@ -87,16 +102,13 @@ export function createConsequence({ model, power, dp, log }) {
     result.force = { ...need };
     result.cases = check(need);
     const bad = result.cases.filter((c) => !c.ok);
-    const before = result.status;
     if (bad.length === 0) {
-      result.status = 'OK';
-      result.text = 'DP-2 OK: the ship can hold position after the loss of either bus';
+      if (refs < C.minReferences) say('REFERENCES', `Not DP-2: only ${refs} position reference${refs === 1 ? '' : 's'} in use, ${C.minReferences} needed`);
+      else say('OK', 'DP-2 OK: the ship can hold position after the loss of either bus');
     } else {
       const w = bad.reduce((a, b) => (a.percent[a.worstAxis] <= b.percent[b.worstAxis] ? a : b));
-      result.status = 'FAILED';
-      result.text = `${w.name} would cause drift-off, only ${w.percent[w.worstAxis].toFixed(0)} % of the ${AXIS[w.worstAxis]} force left`;
+      say('FAILED', `${w.name} would cause drift-off, only ${w.percent[w.worstAxis].toFixed(0)} % of the ${AXIS[w.worstAxis]} force left`);
     }
-    if (before !== result.status) log.add('CA', `Consequence analysis ${result.status}: ${result.text}`);
     return result;
   }
 

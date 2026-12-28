@@ -147,7 +147,9 @@ export const CONFIG = {
     setpointTurnRate: 0.3,     // deg/s (18 deg/min), and turns at this rate. Real DP: 10-30 deg/min; this ship turns 30 deg/min at most
     maxPullMetres: 10,         // m, an error bigger than this does not pull any harder
     vaneRate: 0.12,            // deg/s, auto weathervane: how fast the bow is allowed to look for the weather
-    accelTime: 25,             // s, a planned move starts and stops softly over this time
+    returnSettleSeconds: 6,    // s, position back after POSITION LOST: let the filter settle, then hold the spot she is on
+    accelTime: 25,             // s, a planned move starts softly over this time
+    stopTime: 60,              // s, ... and slows down more gently: to brake, the stern pods must first swing half a turn (18 s)
     stepMetres: 10,            // m, size of the N/S/E/W setpoint buttons
     stepDeg: 10,               // deg, size of the heading buttons
     weatherFilterSeconds: 60,  // s, "head into weather" uses the average DP force over about a minute
@@ -293,10 +295,21 @@ export const CONFIG = {
   consequence: {
     everySeconds: 3,           // s between checks
     forceFilterSeconds: 30,    // s, the DP's average push = its best estimate of the steady weather force
+    minReferences: 3,          // position references that must be in use for DP-2 (usual industry practice)
     marginPercent: 10,         // %, the thrusters left must manage the force + this margin (GUESS, for gusts)
     passPercent: 98,           // %, each axis (ahead, sideways, turn) must reach this share of what is needed ...
     toleranceKn: 10,           // kN, ... but a shortfall smaller than this is ignored (tiny forces: allocation
     toleranceKnm: 400,         // kN·m  rounds them off), and this for turning (= 20 kN at a 20 m lever)
+  },
+
+  // ---------- DP capability plot (src/dp/capability.js) ----------
+  capability: {
+    maxWindKn: 100,            // kn, the search stops here
+    gustMarginPercent: 10,     // %, share of the force kept for gusts (GUESS)
+    waveGroupFactor: 1.5,      // x, groups of big waves push harder than the average wave (set by testing the plot against the simulated ship)
+    headingSwingDeg: 5,        // deg, wind and bow never stay exactly in line: the worst angle within this swing counts (GUESS)
+    tunnelWaveLoss: 0.08,      // share of tunnel thrust lost in big waves (measured in this simulator) ...
+    tunnelWaveLossHs: 6,       // m, ... reached at this wave height, growing evenly from 2 m
   },
 
   // ---------- Sensor models and reference checks (Level 8) ----------
@@ -475,11 +488,13 @@ maxCover: 0.20,         // at most this share of the sea is white (storm)
     radiusOfGyration: 20,     // m, yaw inertia Iz = mass x 20^2 (about 25 % of the 80 m length)
     addedInertiaYaw: 0.60,    // extra yaw inertia from the water = 60 % of Iz (GUESS)
     // Damping (water resistance) = linear x speed + quadratic x speed x |speed|
-    // Tuned: 300 kN sideways -> 1.50 kn drift; 300 kN ahead -> 3.9 kn;
-    //        coasting stops (below 0.05 kn) in about 2 min (sway) to 2.5-3 min (surge).
-    surgeLinear: 1.3e5,       // N per (m/s)
+    // The same formula is the push of a current on a stopped ship, and there the quadratic part must
+    // do nearly all the work (force = 0.5 x density x C x area x speed^2). So the linear part is kept small:
+    // 1 knot of current on the beam pushes about 85 kN, on the bow about 18 kN.
+    // (Before 28 Dec 2026 the linear parts were 4 to 5 x bigger: a current pushed far too hard.) GUESSES
+    surgeLinear: 3.0e4,       // N per (m/s)
     surgeQuadratic: 1.0e4,    // N per (m/s)^2
-    swayLinear: 2.0e5,        // N per (m/s)
+    swayLinear: 4.0e4,        // N per (m/s)
     swayQuadratic: 2.45e5,    // N per (m/s)^2
     yawLinear: 8.0e7,         // N·m per (rad/s)
     yawQuadratic: 1.3e11,     // N·m per (rad/s)^2  -> 10,800 kN·m gives about 0.5 deg/s

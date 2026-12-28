@@ -15,26 +15,42 @@
 // same side; the waves grow with the wind; the current stays the same. The wind
 // is raised until the thrusters can no longer push back in all three ways at
 // once: ahead/astern, sideways and turning. 10 % of the force is kept for gusts.
+// The bow never stays exactly in line with the wind, so for every direction the
+// worst angle within 5 degrees either side counts. Thrust lost to the current and
+// to waves (tunnels) is taken off first. Waves count 1.5 x, because groups of big
+// waves push harder than the average.
+// Checked against the simulated ship: test/capabilityCheck.mjs.
 // Real sheets are checked against sea trials. Ours are model values.
 // =============================================================
 
 import { CONFIG } from '../config.js';
 import { createAllocator } from '../sim/allocation.js';
 import { windForce, waveDrift, waterForce, add } from '../sim/forces.js';
-import { knotsToMs } from '../utils/units.js';
+import { knotsToMs, DEG2RAD } from '../utils/units.js';
 
-export const DIRECTIONS = 24, MAX_WIND = 100;                                            // every 15 deg; kn, we stop looking there
-export const waveForWind = (kn) => Math.min(9, 0.0024 * kn * kn + 0.03 * kn);          // m, matches the weather presets roughly (GUESS)
+const CP = CONFIG.capability;
+
+export const DIRECTIONS = 24, MAX_WIND = CONFIG.capability.maxWindKn;                                            // every 15 deg; kn, we stop looking there
+export const waveForWind = (kn) => 0.0024 * kn * kn + 0.03 * kn;          // m, matches the weather presets roughly (GUESS)
 export const beaufort = (kn) => { const top = [0.9, 3.9, 6.9, 10.9, 16.9, 21.9, 27.9, 33.9, 40.9, 47.9, 55.9, 63.9]; const i = top.findIndex((v) => kn <= v); return i < 0 ? 12 : i; };
 
 // Force the thrusters must give for a wind of kn knots from angle g (radians off the bow)
 export function needFor(kn, g, currentKn) {
-  const v = knotsToMs(currentKn), F = add(windForce(knotsToMs(kn), g), waveDrift(waveForWind(kn), g), waterForce(v * Math.cos(g), v * Math.sin(g)));
-  return { X: -F.X * 1.1, Y: -F.Y * 1.1, N: -F.N * 1.1 };
+  const v = knotsToMs(currentKn), F = add(windForce(knotsToMs(kn), g), waveDrift(waveForWind(kn), g, CP.waveGroupFactor), waterForce(v * Math.cos(g), v * Math.sin(g)));
+  const m = 1 + CP.gustMarginPercent / 100; return { X: -F.X * m, Y: -F.Y * m, N: -F.N * m };
+}
+// The same thrusters, weaker by what the sea takes: same formulas as sim/thrusterModel.js
+function weakened(model, kn, g, currentKn) {
+  const TM = CONFIG.thrusterModel, v = knotsToMs(currentKn), u = v * Math.cos(g), big = Math.max(0, Math.min(1, (waveForWind(kn) - 2) / (CP.tunnelWaveLossHs - 2)));
+  const list = model.list.map((t) => ({ ...t, powerLimit: (t.powerLimit ?? 1) * (t.type === 'tunnel' ? (1 - CP.tunnelWaveLoss * big) / (1 + TM.tunnelSpeedLoss * u * u) : 1 - TM.inflowLoss * v) }));
+  return { list, byName: Object.fromEntries(list.map((t) => [t.name, t])) };
 }
 function holds(model, kn, g, currentKn) {
+  const swing = CP.headingSwingDeg * DEG2RAD; return [0, -swing, swing].every((d) => holdsAt(model, kn, g + d, currentKn));
+}
+function holdsAt(model, kn, g, currentKn) {
   if (!model.list.some((t) => t.available)) return false;
-  const need = needFor(kn, g, currentKn), r = createAllocator(model).allocate(need).achieved;
+  const need = needFor(kn, g, currentKn), r = createAllocator(weakened(model, kn, g, currentKn)).allocate(need).achieved;
   return Math.abs(need.X - r.X) < 12 && Math.abs(need.Y - r.Y) < 12 && Math.abs(need.N - r.N) < 500;
 }
 // Strongest wind she can hold from angle g: try the middle, halve the gap, 8 times

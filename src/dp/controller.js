@@ -5,6 +5,9 @@
 // The push is the sum of four simple parts:
 //   P  : a spring. The further off, the harder it pulls back.
 //   D  : a brake. It works against speed, so the ship does not overshoot.
+//        On a planned move it also holds the push we KNOW the move needs:
+//        mass x acceleration + water resistance. So she starts and stops
+//        together with the moving target, not behind it.
 //   I  : the steady part. The Kalman filter estimates the unknown force
 //        (current, wave drift, model errors) and we push back exactly
 //        that. A textbook PID learns this with an integral; estimating
@@ -21,7 +24,7 @@
 import { CONFIG } from '../config.js';
 import { angleDiff } from './geometry.js';
 import { shipMasses } from '../sim/physics.js';
-import { windForce } from '../sim/forces.js';
+import { windForce, waterForce } from '../sim/forces.js';
 import { DEG2RAD, RAD2DEG, knotsToMs, wrap360 } from '../utils/units.js';
 
 const C = CONFIG.dpController, P = CONFIG.physics;
@@ -35,13 +38,14 @@ function gainsFor(name) {
 }
 
 export function createDpController() {
-  let gainName = C.startGains, K = gainsFor(gainName);
+  let gainName = C.startGains, K = gainsFor(gainName), wasLost = false, settle = 0; const M = shipMasses();
   const zero = () => ({ X: 0, Y: 0, N: 0 });
   const s = {
     mode: 'OFF', vane: false,
     setpoint: { north: 0, east: 0, headingDeg: 0 },    // where the operator wants the ship
     target: { north: 0, east: 0, headingDeg: 0 },      // where the loop aims now: it glides to the setpoint
-    targetVel: { north: 0, east: 0, r: 0 },
+    targetVel: { north: 0, east: 0, r: 0 }, targetAcc: { north: 0, east: 0 },
+    oldSpot: null,                                     // after POSITION LOST: where she was told to be before. The operator decides
     error: { ahead: 0, stbd: 0, dist: 0, headingDeg: 0 },
     parts: { P: zero(), I: zero(), D: zero(), FF: zero() }, demand: zero(), wind: { speedKn: 0, fromDeg: 0 }, avgNE: { north: 0, east: 0 }, avg: zero(),
     moveSpeed: C.setpointSpeed, turnRate: C.setpointTurnRate,
@@ -49,6 +53,7 @@ export function createDpController() {
 
   function setMode(mode, est) {
     if (mode === s.mode) return;
+    s.oldSpot = null; wasLost = false; settle = 0;
     const wasOff = s.mode === 'OFF';
     if (mode !== 'OFF' && est) {                                        // "bumpless": start from where the ship IS
       if (wasOff || mode === 'POSITION') { s.setpoint.north = s.target.north = est.north; s.setpoint.east = s.target.east = est.east; s.targetVel.north = s.targetVel.east = 0; }
@@ -58,8 +63,8 @@ export function createDpController() {
     s.mode = mode;
   }
   const setGains = (n) => { if (C.gainSets[n]) { gainName = n; K = gainsFor(n); } };
-  const moveSetpoint = (dN, dE) => { s.setpoint.north += dN; s.setpoint.east += dE; };
-  const setSetpoint = (n, e) => { s.setpoint.north = n; s.setpoint.east = e; };
+  const moveSetpoint = (dN, dE) => { s.oldSpot = null; s.setpoint.north += dN; s.setpoint.east += dE; };
+  const setSetpoint = (n, e) => { s.oldSpot = null; s.setpoint.north = n; s.setpoint.east = e; };
   const setHeading = (d) => { s.vane = false; s.setpoint.headingDeg = wrap360(d); };
   const turnSetpoint = (d) => setHeading(s.setpoint.headingDeg + d);
   const setVane = (on) => { s.vane = on && s.mode === 'POSITION'; if (!s.vane) s.setpoint.headingDeg = s.target.headingDeg; };
@@ -75,8 +80,8 @@ export function createDpController() {
 
   // The target glides: it speeds up gently, runs at the chosen speed, and slows down in time to stop on the spot
   function glide(dt) {
-    const dN = s.setpoint.north - s.target.north, dE = s.setpoint.east - s.target.east, d = Math.hypot(dN, dE), acc = s.moveSpeed / C.accelTime;
-    const want = Math.min(s.moveSpeed, Math.sqrt(2 * acc * d * 0.8)), wN = d > 0.01 ? (dN / d) * want : 0, wE = d > 0.01 ? (dE / d) * want : 0;
+    const dN = s.setpoint.north - s.target.north, dE = s.setpoint.east - s.target.east, d = Math.hypot(dN, dE), acc = s.moveSpeed / C.accelTime, brake = s.moveSpeed / C.stopTime;
+    const want = Math.min(s.moveSpeed, Math.sqrt(2 * brake * d * 0.8)), wN = d > 0.01 ? (dN / d) * want : 0, wE = d > 0.01 ? (dE / d) * want : 0;
     const aN = wN - s.targetVel.north, aE = wE - s.targetVel.east, a = Math.hypot(aN, aE), k = a > acc * dt * 1.5 ? (acc * dt * 1.5) / a : 1;
     s.targetVel.north += aN * k; s.targetVel.east += aE * k;
     if (d < 0.05 && Math.hypot(s.targetVel.north, s.targetVel.east) < 0.02) { s.target.north = s.setpoint.north; s.target.east = s.setpoint.east; s.targetVel.north = s.targetVel.east = 0; }
@@ -87,15 +92,30 @@ export function createDpController() {
     s.target.headingDeg = wrap360(s.target.headingDeg + r * dt); s.targetVel.r = r * DEG2RAD;
   }
 
+  // Position back after POSITION LOST: she may have drifted far, perhaps towards the rig. Do NOT
+  // drive back unasked. Take the place where she is now, stop there, and let the operator choose.
+  function positionBack(dt, est) {
+    if (s.mode !== 'POSITION') return;
+    if (!est.valid) { if (est.mode === 'POSITION LOST') wasLost = true; return; }
+    if (wasLost) { wasLost = false; settle = C.returnSettleSeconds; s.oldSpot = s.oldSpot || { north: s.setpoint.north, east: s.setpoint.east }; }
+    if (settle <= 0) return;
+    settle -= dt;
+    s.setpoint.north = s.target.north = est.north; s.setpoint.east = s.target.east = est.east;
+    s.targetVel.north = s.targetVel.east = 0;                             // the D part brakes the drift at once
+  }
+  const answerReturn = (goBack) => { const o = s.oldSpot; if (!o) return false; s.oldSpot = null; if (goBack) { settle = 0; s.setpoint.north = o.north; s.setpoint.east = o.east; } return true; };
+
   // Called at 10 Hz. est = Kalman filter output, wind = voted wind
   function update(dt, est, wind) {
     if (s.mode === 'OFF' || !est?.headingValid) { s.demand = zero(); s.parts = { P: zero(), I: zero(), D: zero(), FF: zero() }; if (est) { s.error = { ...s.error, dist: 0 }; } return s.demand; }
+    positionBack(dt, est);
     const posOn = s.mode === 'POSITION' && est.valid, on = posOn ? 1 : 0;
     if (s.vane && posOn) {                                                // auto weathervane: turn towards the side the push goes to
       const f = Math.hypot(s.avg.X, s.avg.Y);
       if (f > 8) s.setpoint.headingDeg = wrap360(s.setpoint.headingDeg + clamp((s.avg.Y / Math.max(f, 40)) * 0.5, C.vaneRate) * dt);
     }
-    glide(dt);
+    const v0 = { ...s.targetVel }; glide(dt);
+    s.targetAcc.north = (s.targetVel.north - v0.north) / dt; s.targetAcc.east = (s.targetVel.east - v0.east) / dt;
 
     const h = est.headingDeg * DEG2RAD, c = Math.cos(h), n = Math.sin(h);
     const eN = s.target.north - est.north, eE = s.target.east - est.east, ex = eN * c + eE * n, ey = -eN * n + eE * c;
@@ -105,6 +125,8 @@ export function createDpController() {
 
     const lim = C.biasLimit, far = Math.min(1, C.maxPullMetres / Math.max(0.01, Math.hypot(ex, ey)));      // far away? pull steadily, do not go wild
     const Pp = { X: on * K.x.kp * ex * far, Y: on * K.y.kp * ey * far, N: K.n.kp * eh }, Dd = { X: on * K.x.kd * du, Y: on * K.y.kd * dv, N: K.n.kd * dr };
+    const tu = s.targetVel.north * c + s.targetVel.east * n, tv = -s.targetVel.north * n + s.targetVel.east * c, drag = waterForce(tu, tv);      // the push the planned move needs
+    Dd.X += on * (M.Mx * (s.targetAcc.north * c + s.targetAcc.east * n) - drag.X); Dd.Y += on * (M.My * (-s.targetAcc.north * n + s.targetAcc.east * c) - drag.Y);
     const I = { X: -on * clamp(est.bias.X, lim.X), Y: -on * clamp(est.bias.Y, lim.Y), N: -clamp(est.bias.N, lim.N) };
     const kf = 1 - Math.exp(-dt / C.windFilterSeconds);
     s.wind.speedKn += (wind.speedKn - s.wind.speedKn) * kf; s.wind.fromDeg = wrap360(s.wind.fromDeg + angleDiff(wind.fromDeg, s.wind.fromDeg) * kf);
@@ -119,5 +141,5 @@ export function createDpController() {
     for (const a of ['X', 'Y', 'N']) s.avg[a] += (I[a] + FF[a] - s.avg[a]) * ka;      // the steady push against the weather alone
     return s.demand;
   }
-  return { state: s, update, setMode, setGains, moveSetpoint, turnSetpoint, setSetpoint, setHeading, setVane, setMoveLimits, headIntoWeather, gains: () => ({ name: gainName, ...K }) };
+  return { state: s, update, setMode, setGains, moveSetpoint, turnSetpoint, setSetpoint, setHeading, setVane, setMoveLimits, answerReturn, headIntoWeather, gains: () => ({ name: gainName, ...K }) };
 }

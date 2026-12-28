@@ -115,6 +115,8 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     }
 
     // Consequence analysis
+    if (consequence.result.status === 'REFERENCES' && est.refsUsed > 1) add('refsFew', 'warning', consequence.result.text);
+    if (s.oldSpot) add('posBack', 'warning', `Position is back. Holding here, ${Math.hypot(s.oldSpot.north - s.setpoint.north, s.oldSpot.east - s.setpoint.east).toFixed(0)} m from the old spot. Go back or stay?`, CONFIG.dpController.returnSettleSeconds);
     if (consequence.result.status === 'FAILED') add('ca', 'alarm', `Consequence analysis: ${consequence.result.text}`, 0);
     return on;
   }
