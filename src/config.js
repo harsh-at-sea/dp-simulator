@@ -268,6 +268,9 @@ export const CONFIG = {
                                 // cannot reach the other. Closed = one shared plant, but a bus fault then
                                 // blacks out the whole switchboard (this model has no fast-acting protection).
     warnLoadPercent: 80,       // % of online generator power: alarm above this
+    startSeconds: 12,          // s, a stopped diesel starts, warms up a little and connects in this time (GUESS)
+    standbyStartAtStart: true, // automatic start of a stopped generator when the load is high, another one trips, or the bus is dead
+    standbyAfterSeconds: 5,    // s, high load must last this long before the automatic start
   },
 
   // ---------- Failures and drills (Level 11) ----------
@@ -301,6 +304,21 @@ export const CONFIG = {
     toleranceKn: 10,           // kN, ... but a shortfall smaller than this is ignored (tiny forces: allocation
     toleranceKnm: 400,         // kN·m  rounds them off), and this for turning (= 20 kN at a 20 m lever)
   },
+
+  // ---------- Status light (src/dp/status.js) ----------
+  status: { blueWindShare: 0.8 },   // BLUE when the wind is above this share of the limit after the worst failure (GUESS)
+
+  // ---------- Follow target: a small underwater robot, ROV (src/sim/rov.js), all GUESSES ----------
+  follow: {
+    rovSpeed: 0.12,            // m/s, it works slowly along the seabed equipment
+    rovDepth: 18,              // m below the surface
+    route: [[-5, 26], [-60, 26], [-60, -26], [-5, -26]],   // m north, east of the ship when it is launched: it swims round this rectangle
+    watchRadius: 6,            // m, the ship only moves when the ROV leaves this circle
+    fixNoise: 0.6,             // m, noise of the HPR on the ROV beacon
+    rigLimit: 45,              // m from the rig's deck edge: follow stops
+  },
+  // Choices on the panel for planned moves
+  moveChoices: { steps: [1, 5, 10, 25], speeds: [0.15, 0.3, 0.5], turns: [0.15, 0.3, 0.5] },   // m; m/s (0.3, 0.6, 1.0 kn); deg/s (9, 18, 30 deg/min)
 
   // ---------- DP capability plot (src/dp/capability.js) ----------
   capability: {
@@ -687,6 +705,9 @@ maxCover: 0.20,         // at most this share of the sea is white (storm)
     underwater: { forward: -55, starboard: 28, up: -12, lookAtUp: -5 },
     // Level 4 close-ups (underwater). look* = the ship point the camera looks at.
     sternThrusters: { forward: -52, starboard: 12, up: -5.5, lookForward: -36, lookStarboard: 0, lookUp: -4.2 },
+    // The two cameras of the "How she holds" page (they do not roll with the ship)
+    howMast: { forward: -14, starboard: 32, up: 38, lookForward: 17, lookStarboard: 0, lookUp: 19 },   // bridge roof and mast, where the sensors are
+    howAbove: { forward: -48, starboard: 44, up: 52, lookForward: 2, lookStarboard: 0, lookUp: 0 },   // the whole ship from above
     bowThrusters: { forward: 34, starboard: 16, up: -2.5, lookForward: 28.5, lookStarboard: 7, lookUp: -3.8 },
   },
 

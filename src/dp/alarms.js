@@ -27,7 +27,7 @@ import { wrap180 } from '../utils/units.js';
 const REJECTED = ['FROZEN', 'JUMP', 'MEDIAN', 'DISAGREES', 'OUT OF RANGE', 'OLD DATA'];
 const WHY = { MEDIAN: 'too far from the middle of the others', DISAGREES: 'the others do not agree with it', JUMP: 'its position jumped', FROZEN: 'its reading is stuck', 'OLD DATA': 'its data is old' };
 
-export function createAlarms({ dp, nav, model, power, consequence, getRadii, log, getSimTime }) {
+export function createAlarms({ dp, nav, model, power, consequence, getRadii, log, getSimTime, rov }) {
   const A = CONFIG.alarms, F = CONFIG.failures, P = CONFIG.power;
   const list = [];                         // alarms shown: { id, level, text, time, active, acked }
   const pending = {};                      // id -> seconds the condition has been on
@@ -89,7 +89,7 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
       if (b.loadPercent > P.warnLoadPercent) add(`load_${b.name}`, 'warning', `Bus ${b.name} load ${b.loadPercent.toFixed(0)} % (above ${P.warnLoadPercent} %)`);
       if (b.limit < 0.999) add(`limit_${b.name}`, 'warning', `Bus ${b.name} short of power: its thrusters limited to ${(b.limit * 100).toFixed(0)} %`, 0);
     }
-    for (const g of ps.gens) if (!g.online) add(`gen_${g.name}`, 'warning', `Generator ${g.name} (bus ${g.bus}) stopped`, 0);
+    for (const g of ps.gens) if (g.state === 'FAILED') add(`gen_${g.name}`, 'warning', `Generator ${g.name} (bus ${g.bus}) tripped`, 0);
 
     // Position references
     if (!starting) {
@@ -113,6 +113,8 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
         const st = v.sensorStatus[n]; if (st === 'REJECTED' || st === 'FROZEN') add(`vote_${n}`, 'warning', `${what} ${st}: outvoted, not used`);
       }
     }
+
+    if (rov?.state.stopped) add('rovStop', 'warning', `Follow stopped: ${rov.state.stopped}`, 0);
 
     // Consequence analysis
     if (consequence.result.status === 'REFERENCES' && est.refsUsed > 1) add('refsFew', 'warning', consequence.result.text);
@@ -160,5 +162,5 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
   const unackedLevel = () => (list.some((a) => !a.acked && a.level === 'alarm') ? 'alarm' : list.some((a) => !a.acked) ? 'warning' : null);
   const timeText = (a) => clock(a.time);
 
-  return { list, update, ack, ackAll: () => ack(null), unackedLevel, timeText };
+  return { list, clear: () => { list.length = 0; for (const k of Object.keys(pending)) delete pending[k]; }, update, ack, ackAll: () => ack(null), unackedLevel, timeText };
 }

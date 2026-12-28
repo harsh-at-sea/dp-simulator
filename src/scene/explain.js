@@ -7,6 +7,8 @@
 //                shown only while the DP really uses them
 //   green jets   the water each thruster throws out. Longer = harder.
 //                The ship is pushed the OTHER way.
+//   yellow       the underwater robot (ROV) and a line up to the surface above it;
+//                the ring round it is the circle it may move in before the ship follows
 //   blue line    the sound beam of the HPR to the seabed (seen under water)
 // =============================================================
 import * as THREE from 'three';
@@ -32,6 +34,9 @@ export function createExplain(scene, ship) {
   // ---------- Thruster jets ----------
   const jetTex = picture(128, 256, (c) => { const im = c.createImageData(128, 256); for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const v = y / 255, h = Math.abs(x / 127 - 0.5) * 2, edge = Math.max(0, 1 - h ** 2.2), len = Math.min(1, v * 14) * (1 - v) ** 1.1, streak = 0.78 + 0.22 * Math.sin(x * 0.55) * Math.sin(x * 0.21 + 1); im.data.set([255, 255, 255, 255 * edge * len * streak], (y * 128 + x) * 4); } c.putImageData(im, 0, 0); }); jetTex.flipY = false;
   const jets = {}, SEG = 9;
+  // ---------- ROV: a yellow box under water, a line to the surface, its watch circle on the water ----------
+  const rovMat = mat(0xffc81e, { opacity: 0.95 }), rovBody = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.1, 2.6), rovMat), rovLine = beam(0xffc81e, 0.12), rovRing = strip(49, mat(0xffc81e, { opacity: 0.85 })), rovDot = new THREE.Mesh(new THREE.CircleGeometry(1.1, 24), rovMat);
+  rovDot.rotation.x = -Math.PI / 2; for (const m of [rovBody, rovDot]) { m.renderOrder = 5; m.layers.set(1); g.add(m); }
   let on = true;
   return {
     toggle(v = !on) { on = v; return on; }, get on() { return on; },
@@ -43,6 +48,11 @@ export function createExplain(scene, ship) {
       for (let i = 0; i <= N; i++) { const q = (i / N) * 2 * Math.PI, x = Math.sin(q), z = -Math.cos(q), y = elevation(cx + x * R, cz + z * R) + LIFT; p.setXYZ(i * 2, cx + x * (R - 3.4), y, cz + z * (R - 3.4)); p.setXYZ(i * 2 + 1, cx + x * R, y, cz + z * R); } p.needsUpdate = true;
       letters.forEach((m, i) => { const q = (i * Math.PI) / 2, x = cx + Math.sin(q) * (R + 5.5), z = cz - Math.cos(q) * (R + 5.5); m.position.set(x, elevation(x, z) + LIFT + 0.3, z); });
       for (const [name, m, to] of beams) { const r = s.refs.find((q) => q.name === name); m.visible = !!r && r.weight > 0; if (!m.visible) continue; const c = S[name]; a.set(c.y, -c.z, -c.x); ship.localToWorld(a); d.subVectors(to, a); const L = d.length(); m.position.copy(a).addScaledVector(d, 0.5); m.scale.set(1, L, 1); m.quaternion.setFromUnitVectors(UP, d.normalize()); }
+      const V = s.rov, show = !!V?.launched; rovBody.visible = rovLine.visible = rovDot.visible = show; rovRing.visible = show && V.following && !!V.centre;
+      if (show) {
+        const x = V.east, z = -V.north, y = elevation(x, z) + LIFT; rovBody.position.set(x, -V.depth, z); rovBody.rotation.y = (-V.headingDeg * Math.PI) / 180; rovDot.position.set(x, y + 0.1, z); rovLine.scale.set(1, V.depth + y, 1); rovLine.position.set(x, (y - V.depth) / 2, z); rovLine.quaternion.identity();
+        if (rovRing.visible) { const q = rovRing.geometry.attributes.position; for (let i = 0; i <= 48; i++) { const a1 = (i / 48) * 2 * Math.PI, sx = Math.sin(a1), cz2 = Math.cos(a1), rx = V.centre.east + sx * V.radius, rz = -V.centre.north + cz2 * V.radius, ry = elevation(rx, rz) + LIFT; q.setXYZ(i * 2, rx, ry, rz); q.setXYZ(i * 2 + 1, rx - sx * 0.6, ry, rz - cz2 * 0.6); } q.needsUpdate = true; }
+      }
       for (const e of emitters) {
         const t = s.thrusters.find((q) => q.name === e.key); if (!t) continue; const j = (jets[e.key] ||= strip(SEG, mat(0x3dff86, { map: jetTex, opacity: 0.8 }))), f = Math.min(1, Math.abs(t.thrust) / t.max); j.visible = f > 0.03 && e.strength > 0.01; if (!j.visible) continue;
         const L = 5 + f * 30, h = Math.hypot(e.dir.x, e.dir.z) || 1, dx = e.dir.x / h, dz = e.dir.z / h, q = j.geometry.attributes.position;

@@ -22,24 +22,43 @@
 //      of its maximum thrust (e.g. half the power -> 63 % thrust). Real DP power
 //      management does this so an overloaded bus does not black out.
 //   4. LOAD % = (hotel load + power the thrusters draw now) / online generator power.
+//
+// GENERATORS: RUNNING, STOPPED (by the operator, ready), STARTING (12 s) or
+//   FAILED (tripped). With STANDBY START on, a stopped generator starts by itself
+//   when the load is high, when another one on its side trips, or when its
+//   switchboard is dead. That last case is called blackout recovery.
 // =============================================================
 
 import { CONFIG } from '../config.js';
 
-export function createPower(model) {
+export function createPower(model, log = { add() {} }) {
   const P = CONFIG.power, TP = CONFIG.thrusterPowerKw;
 
-  const gens = Object.entries(P.generators).map(([name, g]) => ({ name, bus: g.bus, ratingKw: g.ratingKw, online: true, loadKw: 0 }));
+  const gens = Object.entries(P.generators).map(([name, g]) => ({ name, bus: g.bus, ratingKw: g.ratingKw, state: 'RUNNING', online: true, startsIn: 0, loadKw: 0 }));
   const buses = {
     A: { name: 'A', blackout: false, alive: true, loadKw: 0, availableKw: 0, loadPercent: 0, limit: 1 },
     B: { name: 'B', blackout: false, alive: true, loadKw: 0, availableKw: 0, loadPercent: 0, limit: 1 },
   };
-  const state = { busTieClosed: P.busTieClosedAtStart, buses, gens };
+  const state = { busTieClosed: P.busTieClosedAtStart, standbyStart: P.standbyStartAtStart, buses, gens }, highLoad = { A: 0, B: 0 };
 
   // Power a thruster draws at its present thrust (kW)
   const drawKw = (t) => TP[t.name] * Math.pow(Math.min(1, Math.abs(t.thrust) / t.maxThrust), 1.5);
 
-  function update() {
+  const put = (g, st) => { g.state = st; g.online = st === 'RUNNING'; };
+  const mates = (bus) => gens.filter((g) => state.busTieClosed || g.bus === bus);
+  function start(name) { const g = gens.find((x) => x.name === name); if (g?.state !== 'STOPPED') return false; put(g, 'STARTING'); g.startsIn = P.startSeconds; log.add('POWER', `Generator ${name} starting`); return true; }
+  function stop(name) { const g = gens.find((x) => x.name === name); if (!g || !['RUNNING', 'STARTING'].includes(g.state)) return false; put(g, 'STOPPED'); log.add('POWER', `Generator ${name} stopped by the operator`); return true; }
+  // Start one stopped generator on this side, unless one is already coming
+  function callStandby(bus, why) { const L = mates(bus); if (!state.standbyStart || L.some((g) => g.state === 'STARTING')) return; const g = L.find((x) => x.state === 'STOPPED'); if (g) { log.add('POWER', `Automatic start: ${why}`); start(g.name); } }
+
+  function update(dt = 0) {
+    for (const g of gens) if (g.state === 'STARTING' && (g.startsIn -= dt) <= 0) { put(g, 'RUNNING'); log.add('POWER', `Generator ${g.name} running and connected`); }
+    for (const b of Object.values(buses)) {
+      if (b.blackout) continue;
+      highLoad[b.name] = b.alive && b.loadPercent > P.warnLoadPercent ? highLoad[b.name] + dt : 0;
+      if (highLoad[b.name] > P.standbyAfterSeconds) { highLoad[b.name] = 0; callStandby(b.name, `load on bus ${b.name} is high`); }
+      if (!b.alive) callStandby(b.name, `bus ${b.name} is dead`);
+    }
     // 1. Which buses are alive? With the tie closed, a blackout on either bus kills both.
     const anyBlackout = buses.A.blackout || buses.B.blackout;
     for (const b of Object.values(buses)) {
@@ -50,7 +69,7 @@ export function createPower(model) {
 
     // 2. Thruster availability and status
     for (const t of model.list) {
-      t.available = !t.tripped && buses[t.bus].alive;
+      t.available = !t.tripped && t.selected && buses[t.bus].alive;
     }
 
     // 3 + 4. Power available, limits and load, per island (one shared island if the tie is closed)
@@ -77,19 +96,16 @@ export function createPower(model) {
       for (const t of thr) t.powerLimit = limit;
     }
     for (const t of model.list) {
-      t.status = t.tripped ? 'TRIPPED' : !buses[t.bus].alive ? 'NO POWER' : t.powerLimit < 0.999 ? 'LIMITED' : 'OK';
+      t.status = t.tripped ? 'TRIPPED' : !buses[t.bus].alive ? 'NO POWER' : !t.selected ? 'NOT IN DP' : t.powerLimit < 0.999 ? 'LIMITED' : 'OK';
     }
   }
 
   // ---------- Operator / drill actions ----------
   const setBusTie = (closed) => { state.busTieClosed = closed; };
   const setBlackout = (bus, on) => { buses[bus].blackout = on; };
-  const setGenerator = (name, online) => { const g = gens.find((x) => x.name === name); if (g) g.online = online; };
-  function reset() {
-    for (const b of Object.values(buses)) b.blackout = false;
-    for (const g of gens) g.online = true;
-    state.busTieClosed = P.busTieClosedAtStart;
-  }
+  const setGenerator = (name, online) => { const g = gens.find((x) => x.name === name); if (!g) return; if (!online) { put(g, 'FAILED'); callStandby(g.bus, `generator ${name} tripped`); } else if (g.state === 'FAILED') put(g, 'RUNNING'); };
+  function clearFaults() { for (const b of Object.values(buses)) b.blackout = false; for (const g of gens) if (g.state === 'FAILED') put(g, 'RUNNING'); }
+  function reset() { clearFaults(); for (const g of gens) put(g, 'RUNNING'); state.busTieClosed = P.busTieClosedAtStart; state.standbyStart = P.standbyStartAtStart; }
 
-  return { state, update, setBusTie, setBlackout, setGenerator, reset, drawKw };
+  return { state, update, setBusTie, setBlackout, setGenerator, start, stop, clearFaults, reset, drawKw };
 }

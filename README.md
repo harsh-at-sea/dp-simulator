@@ -17,12 +17,21 @@ Download this folder and double-click **START SIMULATOR.bat**. Chrome opens by i
 - **Guides**: compass ring, laser beams, and green jets that show where each thruster throws its water.
 - **Instructor**: weather, daylight, failures. These are kept off the control panel, because no real ship has them.
 
+## How she holds
+Press **How she holds** over the picture. Six cards show the DP loop while it runs: sensors, voting, Kalman filter, controller, thrust allocation, and the ship. Click a card and the camera goes to that part. **Walk me through** plays all six. A card turns red when that step has trouble: start a failure in **Instructor** and see where the DP catches it.
+
+## Exercises with a score
+**Instructor** (or `instructor.html` on a second screen the student cannot see) starts one of six exercises. Something fails after a while, and the right actions give points: 70 of 100 to pass. The limits are our own (GUESS), not an official test. Names and results stay in that window; *Save as text file* keeps them.
+
 ## The control panel in one minute
 1. The line above the gauges says in plain words what the DP is doing now. Green lamp = holding.
 2. Mode keys must be pressed **twice** (the first press turns amber). **Standby** = DP off. **Levers** = drag the needles on the gauges, one thruster each. **Joystick** = push the whole ship. **Joystick + heading** = you push, the DP keeps the heading. **Auto position** = the DP holds everything. **Bow to weather** = it also turns the bow into the weather.
 3. Move her: the Move keys (10 m), or click on the black screen or on the sea, then **Go**. Less than 45 m from the rig is refused.
-4. Keys under the screen: Position, Thrust, Power, Sensors, Capability, Trends, Alarms. A red dot = look here. On the Alarms page, click an alarm to read what it means and what to do.
+4. Keys under the screen: Position, Thrust, Power, Sensors, Capability, Status, Trends, Alarms. A red dot = look here. On the Alarms page, click an alarm to read what it means and what to do.
 5. **Capability, Open the plot and table**: the DP capability sheet. A printed copy for three currents is in `docs/`.
+6. **Status light** at the top: green, blue, yellow, red. Click it to see the reasons (`src/dp/status.js`). It is our own simple table, not a real vessel's ASOG.
+7. **Thrust** page: take a thruster out of DP or put it back. **Power** page: stop and start generators (12 s). *Automatic start* brings a stopped generator in when it is needed.
+8. The corner keys around **Move** set the step, the speed and the rate of turn. **Follow ROV**: she follows a small underwater robot, and stands still until it leaves its circle.
 Joystick keys: W A S D to push, Q E to turn. A USB gamepad works too.
 
 Sensors: 5 position references (DGPS 1, DGPS 2, Fanbeam, CyScan, HPR), 3 gyros, 3 wind sensors, 3 MRUs. With three of a kind, one bad sensor is outvoted by the other two.
@@ -44,6 +53,10 @@ Sensors: 5 position references (DGPS 1, DGPS 2, Fanbeam, CyScan, HPR), 3 gyros, 
 | | `gauges.js`, `joystick.js`, `words.js` | Gauges and lamps; the stick; the plain-words line |
 | | `alarmHelp.js` | For every alarm: what it means and what to do |
 | | `capabilitySheet.js` | Capability plot and table, print and save (numbers: `src/dp/capability.js`) |
+| Status light | `src/dp/status.js` | Seven lines, the worst one decides the colour |
+| Follow target | `src/sim/rov.js` | The ROV, its watch circle and the steps of the setpoint |
+| Exercises | `src/sim/drills.js`, `src/instructor/` | What fails, what gives points; the instructor's window and the student's card |
+| How she holds | `src/view/howSheHolds.js` | The DP loop live in six steps, each linked to the ship in the 3D picture |
 | Guides | `src/scene/explain.js` | Ring, beams and jets in the 3D picture |
 | Link | `src/wire/link.js` | How the windows talk to the simulator |
 | Water and sky | `src/world/` | FFT ocean, clouds and light, spray, foam from the thrusters |

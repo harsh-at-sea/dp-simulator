@@ -24,6 +24,9 @@ import { createFailures } from '../dp/failures.js';
 import { createConsequence } from '../dp/consequence.js';
 import { createCapability } from '../dp/capability.js';
 import { createAlarms } from '../dp/alarms.js';
+import { createStatus } from '../dp/status.js';
+import { createRov, rigDistance } from './rov.js';
+import { createDrills } from './drills.js';
 import { createEventLog } from '../dp/eventLog.js';
 import { DEG2RAD, wrap360, wrap180 } from '../utils/units.js';
 
@@ -34,9 +37,10 @@ export function createSimulator() {
   let t = 0, steps = 0, mode = 'STANDBY', radii = { warn: CONFIG.console.warningRadius, alarm: CONFIG.console.alarmRadius };
   const physics = createVesselPhysics(), ship = physics.state, thr = createThrusterModel(), alloc = createAllocator(thr);
   const env = createEnvironment(), sensors = createSensors(), nav = createNavigation(sensors), dp = createDpController();
-  const events = createEventLog(() => t), power = createPower(thr), failures = createFailures({ model: thr, power, sensors, log: events });
-  const consequence = createConsequence({ model: thr, power, dp, nav, log: events }), capability = createCapability(thr), push = createDisturbance();
-  const alarms = createAlarms({ dp, nav, model: thr, power, consequence, log: events, getSimTime: () => t, getRadii: () => radii });
+  const events = createEventLog(() => t), power = createPower(thr, events), failures = createFailures({ model: thr, power, sensors, log: events });
+  const consequence = createConsequence({ model: thr, power, dp, nav, log: events }), capability = createCapability(thr), push = createDisturbance(), rov = createRov();
+  const alarms = createAlarms({ dp, nav, model: thr, power, consequence, log: events, getSimTime: () => t, getRadii: () => radii, rov });
+  const status = createStatus({ dp, nav, model: thr, power, alarms, consequence, capability, log: events });
   const stick = { x: 0, y: 0, n: 0 }, levers = Object.fromEntries(thr.list.map((q) => [q.name, { thrust: 0, angle: 0 }]));
   const pose = { north: 0, east: 0, headingDeg: 0, u: 0, v: 0, r: 0 };            // where the ship really is, wave movement included
   events.add('INFO', 'Simulator started');
@@ -48,7 +52,13 @@ export function createSimulator() {
     if (mode === 'MANUAL') for (const q of thr.list) { q.cmdThrust = (levers[q.name].thrust / 100) * q.maxThrust; q.cmdAngle = levers[q.name].angle; }
     else if (mode === 'STANDBY') for (const q of thr.list) q.cmdThrust = 0;
     else alloc.allocate(mode === 'JOYSTICK' ? js : mode === 'JS_HDG' ? { X: js.X, Y: js.Y, N: auto.N } : auto);
+    // follow target: the setpoint takes a step when the ROV leaves its circle
+    if (rov.state.following && mode !== 'AUTO') rov.stop();
+    if (rov.state.following && !est.valid) rov.stop('the ship has lost her own position');
+    const jump = rov.follow(dt, !!sensors.byName.hpr.reading, dp.state.setpoint); if (jump) dp.moveSetpoint(jump.north, jump.east);
     consequence.update(dt); alarms.update(dt);
+    if (steps % (STEPS_PER_DP * 5) === 0) status.update();
+    drills.update();
     if (steps % (STEPS_PER_DP * 2) === 0) capability.update(est.current.speedKn);
   }
 
@@ -62,7 +72,7 @@ export function createSimulator() {
     const dt = PHYSICS_DT;
     if (steps % STEPS_PER_DP === 0) dpCycle(dt * STEPS_PER_DP);
     steps++;
-    power.update(); thr.update(dt);
+    power.update(dt); rov.step(dt); thr.update(dt);
     const w = env.waterVelocity(), h = ship.headingDeg * DEG2RAD, c = Math.cos(h), s = Math.sin(h);
     if (steps % 5 === 0) thr.updateLosses({ u: ship.u - w.north * c - w.east * s, v: ship.v + w.north * s - w.east * c }, shipPointElevation);
     const f = thr.forces(), e = env.update(dt, ship, t), p = push.update(dt);
@@ -88,26 +98,32 @@ export function createSimulator() {
     mode = m; events.add('MODE', MODE_NAME[m]); return { ok: true };
   }
   function reset() {
-    physics.reset(); Object.assign(pose, ship); setMode('STANDBY'); sensors.clearReadings(); nav.reset(); failures.resetAll(); Object.assign(stick, { x: 0, y: 0, n: 0 });
-    for (const q of thr.list) q.thrust = 0;
+    physics.reset(); Object.assign(pose, ship); setMode('STANDBY'); sensors.clearReadings(); nav.reset(); failures.resetAll(); power.reset(); rov.recall(); dp.setMoveLimits(CONFIG.dpController.setpointSpeed, CONFIG.dpController.setpointTurnRate); for (const r of nav.references.list()) nav.references.setEnabled(r.name, true); Object.assign(stick, { x: 0, y: 0, n: 0 });
+    for (const q of thr.list) { q.thrust = 0; q.selected = true; }
     events.add('INFO', 'Ship put back at the start position');
   }
+
+  // Exercises with a score. settle: hold position for 40 s before the clock starts
+  const drills = createDrills({ log: events, sim: { power, failures, alarms, nav, dp, thr, env, physics, rigDistance, mode: () => mode, time: () => t, reset, settle() { for (let i = 0; i < 100; i++) step(); setMode('AUTO'); for (let i = 0; i < 2000; i++) step(); } } });
 
   // Everything a window may ask for. Each one is also a line in the event log where it matters.
   const commands = {
     mode: (m) => setMode(m), stick: (x, y, n) => Object.assign(stick, { x, y, n }),
     lever: (name, thrust, angle) => { if (levers[name]) Object.assign(levers[name], { thrust, angle }); },
-    setpoint: (n, e) => { dp.setSetpoint(n, e); events.add('MODE', `Position setpoint ${n.toFixed(1)} N ${e.toFixed(1)} E`); },
+    setpoint: (n, e) => { rov.stop(); dp.setSetpoint(n, e); events.add('MODE', `Position setpoint ${n.toFixed(1)} N ${e.toFixed(1)} E`); },
     move: (ahead, stbd) => { const h = dp.state.target.headingDeg * DEG2RAD; dp.moveSetpoint(ahead * Math.cos(h) - stbd * Math.sin(h), ahead * Math.sin(h) + stbd * Math.cos(h)); events.add('MODE', `Move: ${ahead} m ahead, ${stbd} m to starboard`); },
     answerReturn: (goBack) => { if (dp.answerReturn(goBack)) events.add('MODE', goBack ? 'Going back to the old spot' : 'Staying here: this is the new setpoint'); },   // after POSITION LOST
-    hold: () => { const e = nav.estimate(); dp.setSetpoint(e.north, e.east); dp.setHeading(e.headingDeg); events.add('MODE', 'Present position and heading taken as setpoint'); },
+    hold: () => { rov.stop(); const e = nav.estimate(); dp.setSetpoint(e.north, e.east); dp.setHeading(e.headingDeg); events.add('MODE', 'Present position and heading taken as setpoint'); },
     heading: (d) => { dp.setHeading(d); events.add('MODE', `Heading setpoint ${String(Math.round(wrap360(d))).padStart(3, '0')}°`); },
     vane: (on) => { dp.setVane(on); events.add('MODE', on ? 'Auto weathervane on' : 'Auto weathervane off'); },
-    limits: (speed, turn) => dp.setMoveLimits(speed, turn), gains: (g) => { dp.setGains(g); events.add('MODE', `Gain ${g}`); },
+    limits: (speed, turn) => { dp.setMoveLimits(speed, turn); events.add('MODE', speed ? `Move speed ${(speed / 0.5144).toFixed(1)} kn` : `Turn rate ${Math.round(turn * 60)}° a minute`); }, gains: (g) => { dp.setGains(g); events.add('MODE', `Gain ${g}`); },
     radii: (warn, alarm) => { radii = { warn, alarm }; },
     reference: (name, on) => { nav.references.setEnabled(name, on); events.add('MODE', `${sensors.byName[name].label} ${on ? 'enabled' : 'disabled'}`); },
     ack: (id) => (id ? alarms.ack(id) : alarms.ackAll()), busTie: (on) => { power.setBusTie(on); events.add('POWER', `Bus tie ${on ? 'CLOSED' : 'OPEN'}`); },
-    generator: (name, online) => failures.tripGenerator(name, !online),
+    generator: (name, run) => (run ? power.start(name) : power.stop(name)), standby: (on) => { power.state.standbyStart = on; events.add('POWER', `Automatic generator start ${on ? 'ON' : 'OFF'}`); },
+    select: (name, on) => { const q = thr.byName[name]; if (q && q.selected !== on) { q.selected = on; events.add('THRUST', `${q.label} ${on ? 'put in DP' : 'taken out of DP'} by the operator`); } },
+    follow: (on) => { if (on) { if (mode !== 'AUTO') return; rov.launch({ north: dp.state.setpoint.north, east: dp.state.setpoint.east }); rov.start(); events.add('MODE', 'Follow target: ROV'); } else { rov.stop(); events.add('MODE', 'Follow target off'); } }, recallRov: () => rov.recall(),
+    drill: (id, student) => drills.start(id, student), stopDrill: () => drills.stop(), closeDrill: () => drills.closeResult(),
     weather: (v) => env.set(v), preset: (name, atOnce) => { env.applyPreset(name, atOnce); events.add('INFO', `Weather: ${name}`); },
     fail: (kind, ...a) => failures[kind]?.(...a), clearFailures: () => failures.resetAll(), push: (side) => { push.push(side); events.add('DRILL', 'Ship pushed sideways'); }, reset,
   };
@@ -121,10 +137,12 @@ export function createSimulator() {
     return {
       t, mode, true: { ...pose }, motion: { heave: env.motion.heave, roll: env.motion.roll, pitch: env.motion.pitch },
       est: { ...e, bias: { ...e.bias }, wave: { ...e.wave }, current: { ...e.current } },
-      dp: { vane: s.vane, setpoint: { ...s.setpoint }, target: { ...s.target }, oldSpot: s.oldSpot ? { ...s.oldSpot } : null, error: { ...s.error }, demand: { ...s.demand }, parts: s.parts, gain: dp.gains().name, speed: s.moveSpeed, turn: s.turnRate, alloc: { ...alloc.result().percent } },
-      thrust: f, stick: { ...stick }, radii: { ...radii },
-      thrusters: thr.list.map((q) => { const vis = thr.visualFor(q); return { name: q.name, label: q.label, type: q.type, bus: q.bus, max: q.maxThrust, thrust: q.thrust, angle: q.angle, cmdThrust: q.cmdThrust, cmdAngle: q.cmdAngle, rpm: vis.rpmPercent, loss: q.loss, status: q.status, tripped: q.tripped, kw: power.drawKw(q), lever: { ...levers[q.name] }, forbidden: q.forbiddenCentre }; }),
-      power: { tie: power.state.busTieClosed, buses: Object.values(power.state.buses).map((b) => ({ ...b })), gens: power.state.gens.map((g) => ({ ...g })) },
+      dp: { vane: s.vane, setpoint: { ...s.setpoint }, target: { ...s.target }, oldSpot: s.oldSpot ? { ...s.oldSpot } : null, error: { ...s.error }, demand: { ...s.demand }, parts: s.parts, gain: dp.gains().name, toGo: { metres: Math.hypot(s.setpoint.north - s.target.north, s.setpoint.east - s.target.east), seconds: dp.timeToGo() }, speed: s.moveSpeed, turn: s.turnRate, alloc: { ...alloc.result().percent } },
+      thrust: f, force: { wind: { ...env.force().wind }, waves: { ...env.force().waves }, water: { ...physics.hydro() }, thrust: thr.forces() },      // the TRUE forces, only for the "How she holds" page
+      stick: { ...stick }, radii: { ...radii },
+      thrusters: thr.list.map((q) => { const vis = thr.visualFor(q); return { name: q.name, label: q.label, type: q.type, bus: q.bus, max: q.maxThrust, thrust: q.thrust, angle: q.angle, cmdThrust: q.cmdThrust, cmdAngle: q.cmdAngle, rpm: vis.rpmPercent, loss: q.loss, status: q.status, selected: q.selected, tripped: q.tripped, kw: power.drawKw(q), lever: { ...levers[q.name] }, forbidden: q.forbiddenCentre }; }),
+      status: { level: status.result.level, reason: status.result.reason, rows: status.result.rows.map((q) => ({ ...q })) }, rov: { ...rov.state, route: undefined }, drill: drills.view(),
+      power: { standby: power.state.standbyStart, tie: power.state.busTieClosed, buses: Object.values(power.state.buses).map((b) => ({ ...b })), gens: power.state.gens.map((g) => ({ ...g })) },
       refs: nav.references.list().map((q) => ({ name: q.name, label: q.label, status: q.status, weight: q.weight, enabled: q.enabled, pos: q.pos ? { ...q.pos } : null, sigma: Math.sqrt(q.variance) })),
       vote: { heading: { ...v.heading }, wind: { ...v.wind }, mru: { ...v.mru }, sensors: { ...v.sensorStatus } },
       sensors: sensors.list.map((q) => ({ name: q.name, label: q.label, kind: q.kind, reading: q.reading ? { ...q.reading } : null })),
@@ -136,5 +154,5 @@ export function createSimulator() {
   }
   const newEvents = () => { const list = events.entries.slice(sentEvents).map((q) => ({ sim: q.sim, wall: q.wall.getTime(), kind: q.kind, text: q.text })); sentEvents = events.entries.length; return list; };
   const allEvents = () => events.entries.map((q) => ({ sim: q.sim, wall: q.wall.getTime(), kind: q.kind, text: q.text }));
-  return { step, command, snapshot, newEvents, allEvents, time: () => t, parts: { physics, thr, env, nav, dp, sensors, power, failures, consequence, alarms, capability } };
+  return { step, command, snapshot, newEvents, allEvents, time: () => t, parts: { physics, thr, env, nav, dp, sensors, power, failures, consequence, alarms, capability, rov, drills, status } };
 }

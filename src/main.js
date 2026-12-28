@@ -73,13 +73,14 @@ function resize() {
   const w = holder.clientWidth || 2, h = holder.clientHeight || 2, r = renderer.getPixelRatio();
   renderer.setSize(w, h); cams.resize(w, h); post.resize(Math.round(w * r), Math.round(h * r)); sea.resize(Math.round(w * r), Math.round(h * r));
 }
-new ResizeObserver(resize).observe(holder);
+// Changing the size wipes the picture. So wait, and do it just before the next one is drawn: no black flash
+let newSize = false; new ResizeObserver(() => { newSize = true; }).observe(holder);
 
 // ---------- Simulator link ----------
 const link = createLink({ owner: true }), buffer = [];
 link.onState((s) => { buffer.push(s); if (buffer.length > 12) buffer.shift(); });
 const choose = (n) => { chosen = true; setQuality(n); try { localStorage.setItem('dpsim2.quality', n); } catch { /* fine */ } };
-const ui = createScreen({ link, cams, sky, setQuality: choose, quality: () => quality, canvas: renderer.domElement, guides: explain });
+const ui = createScreen({ link, cams, sky, setQuality: choose, quality: () => quality, canvas: renderer.domElement, guides: explain, ship });
 const deck = createDeck({ link, panel: document.getElementById('panel'), strip: document.getElementById('strip') });
 
 // Snapshots arrive in steps; draw a moment behind and slide between two of them
@@ -106,6 +107,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - prev) / 1000); prev = now; if (dt <= 0) return;
   const s = interpolate(dt); if (!s) return;
+  if (newSize) { newSize = false; resize(); }
   const E = s.env, w = E.settings, hs = E.now.waveHs, windMs = knotsToMs(E.windKn), to = ((E.windFromDeg + 180) * Math.PI) / 180, wx = Math.sin(to) * windMs, wz = -Math.cos(to) * windMs;
   // the sea is rebuilt only when the weather setting changes; physics and picture use the same numbers
   const key = JSON.stringify(E.sea); if (key !== seaKey) { const first = seaKey === '' || E.sea.instant; seaKey = key; field.set(E.sea, E.sea.t0, first); sea.setSea(E.sea, E.sea.t0, first); sky.setWeather(w.waveHs, w.windKn); if (first) sky.jump(); }

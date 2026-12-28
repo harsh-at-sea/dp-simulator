@@ -127,7 +127,7 @@ export function createEnvironment() {
 
   return {
     settings: s, now, set, applyPreset, update, waterVelocity, motion, wave, jump: () => { instant = true; },
-    elevation: field.elevation, readout: () => out, envelope: () => envelope,
+    elevation: field.elevation, readout: () => out, force: () => out, envelope: () => envelope,
     sea: () => ({ instant: seaInstant, hs: s.waveHs, fromDeg: s.waveFromDeg, windMs: knotsToMs(s.windKn), t0: seaTime }),
   };
 }

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instructor, MV AEMA</title>
+<link rel="stylesheet" href="panel.css"><link rel="stylesheet" href="instructor.css">
+</head>
+<body>
+<!-- for a second screen that the student cannot see. Open the ship view (index.html) first -->
+<main id="inst">
+  <section id="left"><h1>Instructor</h1><label class="who">Student <input id="student" maxlength="40" autocomplete="off"></label><div id="list"></div><button id="stop" class="opt" hidden>Stop the exercise</button><div id="now"></div><section><h2>Results today</h2><table id="results"></table><button id="save" class="opt" hidden>Save as text file</button></section></section>
+  <section id="mid"><div id="plot" class="lcd plotbox"></div><div id="facts"></div><ul id="alarms"></ul></section>
+  <section id="right"></section>
+</main>
+<p id="lost">No contact with the simulator. Open the ship view (index.html) in another window of this browser.</p>
+<script type="module" src="src/instructor/instructorScreen.js"></script>
+</body>
+</html>

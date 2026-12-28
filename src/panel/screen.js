@@ -3,7 +3,7 @@
 // Each page is one function: it builds the page once and gives back a function
 // that fills it with the newest snapshot (10 times a second for the plot, 3 for
 // the rest).
-//   Position, Thrust, Power, Sensors, Capability, Trends, Alarms
+//   Position, Thrust, Power, Sensors, Capability, Status, Trends, Alarms
 // =============================================================
 import { el, deg3, hms, line, circle, text } from './parts.js';
 import { createPlot, rigDistance, RIG_LIMIT } from './plot.js';
@@ -31,7 +31,7 @@ export function createScreen({ link, events, history, scale, openSheet }) {
     side.innerHTML = '<label>Off position</label><div class="big off"></div><svg class="eye" viewBox="0 0 110 110"></svg><label>Heading</label><div class="big hdg"></div><label class="wl">Wind</label><div class="big wind"></div><label>Waves</label><div class="big sea"></div>'; const q = (c) => side.querySelector('.' + c), eye = q('eye'), first = side.querySelector('label');
     return (s) => {
       plot.track(s); plot.draw(s); const auto = s.mode === 'AUTO', er = s.dp.error, d = er.dist, A = s.radii.alarm, k = 48 / (A * 1.15);
-      first.textContent = auto ? 'Off position' : 'Speed'; q('off').innerHTML = auto ? `${d < 100 ? d.toFixed(1) : f0(d)}<small>m</small>` : `${s.est.speedKn.toFixed(1)}<small>kn</small>`; q('off').className = `big off ${auto ? (d > A ? 'bad' : d > s.radii.warn ? 'warn' : 'ok') : ''}`;
+      first.textContent = auto ? (s.dp.toGo.metres > 1 ? `Off, ${f0(s.dp.toGo.metres)} m to go` : 'Off position') : 'Speed'; q('off').innerHTML = auto ? `${d < 100 ? d.toFixed(1) : f0(d)}<small>m</small>` : `${s.est.speedKn.toFixed(1)}<small>kn</small>`; q('off').className = `big off ${auto ? (d > A ? 'bad' : d > s.radii.warn ? 'warn' : 'ok') : ''}`;
       // bullseye: the two circles again, but large. The dot is the middle of the ship. North is up.
       const n = s.est.north - s.dp.setpoint.north, e = s.est.east - s.dp.setpoint.east, m = Math.min(1, (A * 1.12) / Math.max(0.01, Math.hypot(n, e))); eye.style.visibility = auto ? '' : 'hidden';
       eye.innerHTML = circle(55, 55, A * k, 'none', 'var(--bad)', 2.4) + circle(55, 55, s.radii.warn * k, 'none', 'var(--warn)', 2.2) + line(49, 55, 61, 55, 'var(--set)', 2.2) + line(55, 49, 55, 61, 'var(--set)', 2.2) + `<polyline points="${plot.trail().slice(-60).map(([a, b]) => `${(55 + (b - s.dp.setpoint.east) * k).toFixed(1)},${(55 - (a - s.dp.setpoint.north) * k).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--trail)" stroke-width="1.3"/>` + circle(55 + e * m * k, 55 - n * m * k, 5, d > A ? 'var(--bad)' : d > s.radii.warn ? 'var(--warn)' : 'var(--ok)');
@@ -40,17 +40,26 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   };
 
   // ---------- Thrust: what the DP asks for and what each thruster gives ----------
-  pages.Thrust = () => { const t = el('div', 'pad'); page.append(t); return (s) => {
-    t.innerHTML = `<table><tr><th>Thruster<th>Ordered<th>Gives<th>Lost<th>Power<th>Bus</tr>${s.thrusters.map((q) => `<tr><td>${q.label}<td>${f0(q.cmdThrust)} kN<td>${f0(q.thrust)} kN<td class="${q.loss < 0.7 ? 'warn' : ''}">${f0((1 - q.loss) * 100)}%<td>${f0(q.kw)} kW<td>${q.bus}</tr>`).join('')}</table><h5>How the DP works out the push it needs</h5><table><tr><th><th>To get back<th>To slow down<th>Current<th>Wind<th>Total</tr>${[['X', 'Ahead, kN'], ['Y', 'Starboard, kN'], ['N', 'Turning, kN·m']].map(([a, n]) => `<tr><td>${n}${['P', 'D', 'I', 'FF'].map((p) => `<td>${f0(s.dp.parts[p][a])}`).join('')}<td><b>${f0(s.dp.demand[a])}</b></tr>`).join('')}</table><p class="note">Lost: thrust eaten by the current, by the other pod's jet, or by air sucked down from the surface.</p>`; }; };
+  pages.Thrust = () => {
+    const t = el('div', 'pad'), v = el('div'), acts = el('div', 'acts4'); t.append(acts, v); page.append(t);
+    const B = link.state()?.thrusters.map((q) => { const b = el('button', 'do'); acts.append(b); return [q.name, b]; }) || [];
+    for (const [n, b] of B) b.onclick = () => { click(); const q = link.state().thrusters.find((x) => x.name === n); if (!q.selected) { link.send('select', n, true); return; } const left = link.state().thrusters.filter((x) => x.status === 'OK' && x.name !== n).length; ask(`<p>Stop ${q.label} and take it out of DP? ${left} thruster${left === 1 ? '' : 's'} left to hold her.</p>`, [['Take out', () => link.send('select', n, false), true]]); };
+    return (s) => {
+      B.forEach(([n, b]) => { const q = s.thrusters.find((x) => x.name === n), w = `${q.selected ? 'Take out' : 'Put in DP'}<small>${q.label}</small>`; if (b.innerHTML !== w) b.innerHTML = w; b.classList.toggle('off', !q.selected); });
+      v.innerHTML = `<table><tr><th>Thruster<th>Ordered<th>Gives<th>Lost<th>Power<th>State</tr>${s.thrusters.map((q) => `<tr><td>${q.label}<td>${f0(q.cmdThrust)} kN<td>${f0(q.thrust)} kN<td class="${q.loss < 0.7 ? 'warn' : ''}">${f0((1 - q.loss) * 100)}%<td>${f0(q.kw)} kW<td class="${q.status === 'OK' ? 'ok' : q.status === 'LIMITED' || q.status === 'NOT IN DP' ? 'warn' : 'bad'}">${q.status === 'OK' ? 'in DP' : q.status.toLowerCase().replace(' dp', ' DP')}</tr>`).join('')}</table><h5>How the DP works out the push it needs</h5><table><tr><th><th>To get back<th>To slow down<th>Current<th>Wind<th>Total</tr>${[['X', 'Ahead, kN'], ['Y', 'Starboard, kN'], ['N', 'Turning, kN·m']].map(([a, n]) => `<tr><td>${n}${['P', 'D', 'I', 'FF'].map((p) => `<td>${f0(s.dp.parts[p][a])}`).join('')}<td><b>${f0(s.dp.demand[a])}</b></tr>`).join('')}</table>`; }; };
 
   // ---------- Power: the single-line diagram an engineer would draw ----------
   pages.Power = () => {
-    const t = el('div', 'pad'), v = el('div'), b = el('button', 'do'), n = el('p', 'note', 'Open is the normal DP-2 setting: a fault on one side cannot reach the other. Closed shares the load, but one fault can black out both sides.'); b.onclick = () => { click(); link.send('busTie', !link.state().power.tie); }; t.append(v, b, n); page.append(t);
+    const t = el('div', 'pad'), v = el('div'), acts = el('div', 'acts4'), row = el('div', 'acts2'), b = el('button', 'do'), au = el('button', 'do'), n = el('p', 'note', 'Bus tie open is the normal DP-2 setting: a fault on one side cannot reach the other. Automatic start brings a stopped generator in when the load is high, another one trips, or its side goes dead.'); b.onclick = () => { click(); link.send('busTie', !link.state().power.tie); }; row.append(au, b); t.append(v, acts, row, n); page.append(t);
+    au.onclick = () => { click(); link.send('standby', !link.state().power.standby); };
+    const G = ['G1', 'G2', 'G3', 'G4'].map((name) => { const q = el('button', 'do'); acts.append(q); q.onclick = () => { click(); const P = link.state().power, x = P.gens.find((y) => y.name === name); if (x.state === 'STOPPED') { link.send('generator', name, true); return; }
+      const alone = P.gens.filter((y) => y.online && y.name !== name && (P.tie || y.bus === x.bus)).length, lost = link.state().thrusters.filter((y) => P.tie || y.bus === x.bus).map((y) => y.label).join(' and '); ask(alone ? `<p>Stop ${name}? Switchboard ${x.bus} has ${alone} generator${alone > 1 ? 's' : ''} left, so less thrust.</p>` : `<p class="bad">Stop ${name}? Switchboard ${x.bus} goes dead and ${lost} stop.</p>`, [['Stop it', () => link.send('generator', name, false), true]]); }; return [name, q]; });
     return (s) => { const P = s.power; let g = '';
       P.buses.forEach((u, i) => { const x0 = i ? 278 : 6, c = u.alive ? (i ? '#e2b45c' : '#6cc7ff') : 'var(--bad)'; g += line(x0, 92, x0 + 238, 92, c, 5) + text(x0 + 119, 76, `Switchboard ${u.name}: ${u.alive ? f0(u.loadPercent) + '%' : 'dead'}`, 15, 'var(--text)', 'font-weight="600"');
-        P.gens.filter((q) => q.bus === u.name).forEach((q, j) => { const x = x0 + (j ? 200 : 38), k = q.online ? 'var(--text)' : 'var(--bad)'; g += circle(x, 28, 21, 'none', k, 2) + text(x, 23, q.name, 13, k) + text(x, 37, q.online ? f0(q.loadKw) : 'off', 13, k) + line(x, 49, x, q.online ? 90 : 62, k, 2); if (!q.online) g += line(x, 78, x + 11, 64, k, 2) + line(x, 78, x, 90, k, 2); });
-        s.thrusters.filter((q) => q.bus === u.name).forEach((q, j) => { const x = x0 + (j ? 178 : 60), ok = q.status === 'OK', k = ok ? 'var(--text)' : 'var(--bad)'; g += line(x, 95, x, 128, k, 2) + `<rect x="${x - 54}" y="128" width="108" height="42" rx="4" fill="none" stroke="${k}" stroke-width="1.6"/>` + text(x, 141, q.label, 13, k) + text(x, 158, ok ? `${f0(q.kw)} kW` : q.status.toLowerCase(), 13, k); }); });
-      g += P.tie ? line(244, 92, 278, 92, 'var(--text)', 5) : line(244, 92, 262, 78, 'var(--text)', 3); g += text(261, 108, 'Bus tie', 12, 'var(--dim)'); v.innerHTML = `<svg viewBox="0 0 522 174">${g}</svg>`; b.textContent = P.tie ? 'Open the bus tie' : 'Close the bus tie'; };
+        P.gens.filter((q) => q.bus === u.name).forEach((q, j) => { const x = x0 + (j ? 200 : 38), k = q.online ? 'var(--text)' : q.state === 'FAILED' ? 'var(--bad)' : q.state === 'STARTING' ? 'var(--warn)' : 'var(--dim)'; g += circle(x, 28, 21, 'none', k, 2) + text(x, 23, q.name, 13, k) + text(x, 37, q.online ? f0(q.loadKw) : q.state === 'STARTING' ? `${Math.ceil(q.startsIn)} s` : q.state === 'FAILED' ? 'trip' : 'ready', 13, k) + line(x, 49, x, q.online ? 90 : 62, k, 2); if (!q.online) g += line(x, 78, x + 11, 64, k, 2) + line(x, 78, x, 90, k, 2); });
+        s.thrusters.filter((q) => q.bus === u.name).forEach((q, j) => { const x = x0 + (j ? 178 : 60), ok = q.status === 'OK', k = ok ? 'var(--text)' : ['LIMITED', 'NOT IN DP'].includes(q.status) ? 'var(--warn)' : 'var(--bad)'; g += line(x, 95, x, 128, k, 2) + `<rect x="${x - 54}" y="128" width="108" height="42" rx="4" fill="none" stroke="${k}" stroke-width="1.6"/>` + text(x, 141, q.label, 13, k) + text(x, 158, ok ? `${f0(q.kw)} kW` : q.status.toLowerCase().replace(' dp', ' DP'), 13, k); }); });
+      g += P.tie ? line(244, 92, 278, 92, 'var(--text)', 5) : line(244, 92, 262, 78, 'var(--text)', 3); g += text(261, 108, 'Bus tie', 12, 'var(--dim)'); v.innerHTML = `<svg viewBox="0 0 522 174">${g}</svg>`; b.textContent = P.tie ? 'Open the bus tie' : 'Close the bus tie'; au.textContent = `Automatic start: ${P.standby ? 'on' : 'off'}`; au.classList.toggle('off', !P.standby);
+      for (const [name, q] of G) { const x = P.gens.find((y) => y.name === name), w = { RUNNING: `Stop ${name}`, STARTING: `${name} starting`, STOPPED: `Start ${name}`, FAILED: `${name} tripped` }[x.state]; if (q.textContent !== w) q.textContent = w; q.disabled = ['STARTING', 'FAILED'].includes(x.state); q.classList.toggle('off', x.state === 'STOPPED'); } };
   };
 
   // ---------- Sensors: five position references, and three each of gyro, wind sensor and MRU ----------
@@ -76,10 +85,28 @@ export function createScreen({ link, events, history, scale, openSheet }) {
     };
   };
 
-  // ---------- Trends: the last ten minutes ----------
+  // ---------- Status: the traffic light (dp/status.js). The worst line decides ----------
+  const MEANS = { GREEN: 'All normal. Work.', BLUE: 'Something changed, but she is safe. Stop, look and talk.', YELLOW: 'One more failure may be too much. Make the work safe and get ready to leave.', RED: 'Do not trust her to hold. Stop now and move away.', OFF: 'The light works in Auto position only.' };
+  pages.Status = () => {
+    const t = el('div', 'pad'); page.append(t);
+    return (s) => { const q = s.status; t.innerHTML = `<div class="stat s${q.level}"><b>${q.level === 'OFF' ? 'Off' : q.level[0] + q.level.slice(1).toLowerCase()}</b><span>${MEANS[q.level]}</span></div><table>${q.rows.map((r) => `<tr><td><i class="lamp s${['GREEN', 'BLUE', 'YELLOW', 'RED'][r.level]}"></i>${r.name}<td>${r.value}<td>${r.level ? r.why : ''}</tr>`).join('')}</table>`; };
+  };
+
+  // ---------- Trends: the last ten minutes, of the ship and of the sensors ----------
+  const LINES = ['#62e884', '#ffbf3d', '#4cc3ff', '#c58bff', '#ff8f6b'], RN = ['DGPS1', 'DGPS2', 'Fanb.', 'CyScan', 'HPR'], T3 = ['1', '2', '3'];
+  const SETS = { Ship: [['Off position, m', ['dist'], 0], ['Off heading, °', ['hdg'], 1], ['Wind, knots', ['wind'], 0], ['Thrust in use, %', ['load'], 0]],
+    Sensors: [['References: metres from the DP', [0, 1, 2, 3, 4].map((i) => 'ref' + i), 0, RN], ['References: share, %', [0, 1, 2, 3, 4].map((i) => 'share' + i), 0, RN], ['Gyros: difference, °', [0, 1, 2].map((i) => 'gyro' + i), 1, T3], ['Wind sensors, knots', [0, 1, 2].map((i) => 'anemo' + i), 0, T3]] };
+  let trendSet = 'Ship';
   pages.Trends = () => {
-    const t = el('div', 'pad trends'); page.append(t); const list = [['Off position, m', 'dist', 0], ['Off heading, °', 'hdg', 1], ['Wind, knots', 'wind', 0], ['Thrust in use, %', 'load', 0]].map(([n, key, signed]) => { const d = el('div', '', '<h5></h5><svg viewBox="0 0 250 118" preserveAspectRatio="none"></svg>'); t.append(d); return [n, key, signed, d.firstChild, d.lastChild]; });
-    return (s) => { for (const [n, key, signed, h, v] of list) { const a = history[key], hi = a.reduce((m, x) => Math.max(m, Math.abs(x)), 0.5), top = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 1000].find((q) => q >= hi) || hi, Y = (x) => (signed ? 59 - (x / top) * 56 : 116 - (x / top) * 112); h.innerHTML = `${n} <b>${a.length ? a.at(-1).toFixed(1) : ''}</b>`; let g = ''; for (let i = 0; i <= 5; i++) g += line(i * 50, 0, i * 50, 118, 'var(--grid)'); g += line(0, Y(0), 250, Y(0), 'var(--dim)'); if (key === 'dist') for (const [r, c] of [[s.radii.warn, 'warn'], [s.radii.alarm, 'bad']]) if (r <= top) g += line(0, Y(r), 250, Y(r), `var(--${c})`); const step = Math.max(1, Math.floor(a.length / 250)), pts = []; for (let i = 0; i < a.length; i += step) pts.push(`${(250 - ((a.length - 1 - i) / 600) * 250).toFixed(1)},${Y(a[i]).toFixed(1)}`); v.innerHTML = `${g}<polyline points="${pts.join(' ')}" fill="none" stroke="var(--ok)" stroke-width="1.8"/><text x="4" y="12" font-size="12" fill="var(--dim)">${top}</text>`; } };
+    const t = el('div', 'pad tr'), pick = el('div', 'pick2'), grid = el('div', 'trends'); t.append(pick, grid); page.append(t);
+    for (const n of Object.keys(SETS)) { const b = el('button', n === trendSet ? 'on' : '', n); b.onclick = () => { click(); trendSet = n; show('Trends'); }; pick.append(b); }
+    const list = SETS[trendSet].map(([n, keys, signed, names]) => { const d = el('div', '', `<h5></h5><svg viewBox="0 0 250 100" preserveAspectRatio="none"></svg>${names ? `<p class="key">${names.map((x, i) => `<i style="background:${LINES[i]}"></i>${x}`).join(' ')}</p>` : ''}`); grid.append(d); return [n, keys, signed, d.firstChild, d.querySelector('svg')]; });
+    return (s) => { for (const [n, keys, signed, h, v] of list) {
+      const all = keys.map((k) => history[k] || []), hi = all.reduce((m, a) => a.reduce((q, x) => Math.max(q, Math.abs(x ?? 0)), m), 0.25), top = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 1000].find((q) => q >= hi) || hi, Y = (x) => Math.max(2, Math.min(98, signed ? 50 - (x / top) * 48 : 98 - (x / top) * 96));
+      h.innerHTML = keys.length === 1 ? `${n} <b>${all[0].length ? all[0].at(-1).toFixed(1) : ''}</b>` : n; let g = ''; for (let i = 0; i <= 5; i++) g += line(i * 50, 0, i * 50, 100, 'var(--grid)'); g += line(0, Y(0), 250, Y(0), 'var(--dim)');
+      if (keys[0] === 'dist') for (const [r, c] of [[s.radii.warn, 'warn'], [s.radii.alarm, 'bad']]) if (r <= top) g += line(0, Y(r), 250, Y(r), `var(--${c})`);
+      all.forEach((a, k) => { const step = Math.max(1, Math.floor(a.length / 250)); let d = '', pen = false; for (let i = 0; i < a.length; i += step) { if (a[i] === null) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${(250 - ((a.length - 1 - i) / 600) * 250).toFixed(1)} ${Y(a[i]).toFixed(1)}`; pen = true; } g += `<path d="${d}" fill="none" stroke="${LINES[k]}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`; });
+      v.innerHTML = `${g}<text x="4" y="11" font-size="10" fill="var(--dim)">${top}</text>`; } };
   };
 
   // ---------- Alarms and event log ----------

@@ -26,7 +26,7 @@ import { CONFIG } from '../config.js';
 import { nedToWorld, shipPointToWorld, createShipFrame } from '../utils/coords.js';
 
 export const VIEW_NAMES = ['Orbit', 'Bridge', 'Top-down', 'Stern quarter', 'Platform', 'Underwater', 'Aft DP station',
-  'Stern thrusters', 'Bow thrusters', 'DP console'];
+  'Stern thrusters', 'Bow thrusters', 'DP console', 'Sensors', 'Whole ship'];
 
 export function createCameraRig(domElement) {
   const c = CONFIG.cameras;
@@ -150,6 +150,12 @@ export function createCameraRig(domElement) {
       const v = view === 7 ? c.sternThrusters : view === 8 ? c.bowThrusters : c.dpConsole;
       P(ship, v.forward, v.starboard, v.up, camera.position);
       look(P(ship, v.lookForward, v.lookStarboard, v.lookUp, tmpB));
+    }
+
+    else if (view === 10 || view === 11) {   // "How she holds": the sensors, and the whole ship from above
+      const v = view === 10 ? c.howMast : c.howAbove;
+      shipPointToWorld(ship, v.forward, v.starboard, v.up, camera.position);
+      camera.lookAt(shipPointToWorld(ship, v.lookForward, v.lookStarboard, v.lookUp, tmpB));
     }
 
     lastShipPos.copy(shipPos);

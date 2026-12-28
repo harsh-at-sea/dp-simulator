@@ -47,6 +47,8 @@ export function createPlot(box, { onPick, scale = () => 1, start = 2 }) {
       if (Math.hypot(t.north - sp.north, t.east - sp.east) > 0.5) { g.strokeStyle = col('set'); g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(t.east), Y(t.north)); g.lineTo(x, y); g.stroke(); g.setLineDash([]); }
       g.strokeStyle = col('set'); g.lineWidth = 2.6; g.beginPath(); g.moveTo(x - 9, y); g.lineTo(x + 9, y); g.moveTo(x, y - 9); g.lineTo(x, y + 9); g.stroke();
     }
+    if (s.rov?.launched && s.rov.seen) { const q = s.rov.seen, c0 = s.rov.centre, x = X(q.east), y = Y(q.north); if (c0) { g.setLineDash([3, 3]); circle(X(c0.east), Y(c0.north), s.rov.radius * k, col('set'), 1.4); g.setLineDash([]); } g.fillStyle = '#ffd24a'; g.fillRect(x - 5, y - 4, 10, 8); font(13, 600); label('ROV', x + 21, y, '#ffd24a'); }
+    if (auto && s.dp.toGo.metres > 1) { font(14, 600); const q = s.dp.toGo.seconds; label(`${s.dp.toGo.metres.toFixed(0)} m, ${Math.floor(q / 60)}:${String(Math.floor(q % 60)).padStart(2, '0')}`, X(sp.east), Y(sp.north) + 24, col('set')); }
     // references: dots where each one says the ship is (only useful from close by)
     if (R <= 30) { font(12, 600); for (const r of s.refs) if (r.pos) { const x = X(r.pos.east), y = Y(r.pos.north); g.fillStyle = col(r.weight > 0 ? 'ok' : 'bad'); g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); label(REF_MARK[r.name], x + 12, y - 7, col(r.weight > 0 ? 'ok' : 'bad')); } }
     if (mark) { const x = X(mark.e), y = Y(mark.n); g.strokeStyle = col('warn'); g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(sx, sy); g.lineTo(x, y); g.stroke(); g.setLineDash([]); circle(x, y, 9, col('warn'), 2.4); }

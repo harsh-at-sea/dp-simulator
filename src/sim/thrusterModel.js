@@ -52,7 +52,8 @@ export function createThrusterModel() {
     name, label: c.label, type: c.type, x: c.x, y: c.y,
     maxThrust: c.maxThrust, bus: c.bus,
     available: true,               // false = tripped or no power (set by power.js)
-    tripped: false,                // tripped by a drill or the operator
+    tripped: false,                // tripped by a drill
+    selected: true,                // false = the operator took it out of DP (the motor stops)
     stuck: null,                   // drive-off drill: { angle } = stuck at full thrust at this angle
     powerLimit: 1,                 // share of max thrust its bus can supply (power.js)
     status: 'OK',                  // OK / TRIPPED / NO POWER / LIMITED (for the console)

@@ -74,7 +74,7 @@ export function createFailures({ model, power, sensors, log }) {
 
   function resetAll() {
     for (const t of model.list) { t.tripped = false; t.stuck = null; }
-    power.reset();
+    power.clearFaults();                                                // what the OPERATOR stopped stays stopped
     for (const s of sensors.list) sensors.setFault(s.name, 'ok');
     for (const k of Object.keys(active)) active[k] = false;
     log.add('DRILL', 'RESET ALL: thrusters, power and sensors back to normal');

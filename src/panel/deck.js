@@ -14,6 +14,7 @@ import { createStrip } from './gauges.js';
 import { createJoystick } from './joystick.js';
 import { createCapabilitySheet } from './capabilitySheet.js';
 import { rigDistance, RIG_LIMIT } from './plot.js';
+import { CONFIG } from '../config.js';
 import { click, silence, alarmSound } from './sound.js';
 
 const GAINS = ['Relaxed', 'Normal', 'Tight'];
@@ -30,7 +31,7 @@ export function createDeck({ link, panel, strip }) {
 
   const sheet = createCapabilitySheet({ link });
   const K = createKeys(), { key } = K, send = (...a) => () => link.send(...a);
-  const plate = el('header', 'plate', '<b>MV AEMA</b><span>Dynamic positioning, class 2</span><time>--:--:--</time>'), clock = plate.lastChild; panel.append(plate);
+  const plate = el('header', 'plate', '<b>MV AEMA</b><span>Dynamic positioning, class 2</span><button class="light sOFF" title="Status light: click for the reasons"><i></i><u></u></button><time>--:--:--</time>'), clock = plate.lastChild, light = plate.querySelector('.light'); panel.append(plate); light.onclick = () => { click(); screen.show('Status'); };
   const screen = createScreen({ link, events, history, scale: () => u, openSheet: sheet.open }); panel.append(screen.glass, screen.soft);
 
   // ---------- Alarm line ----------
@@ -56,8 +57,13 @@ export function createDeck({ link, panel, strip }) {
   let wanted = 0, edited = 0; const led = el('div', 'order', '---°'), bump = (d) => key(`${d > 0 ? '+' : '−'}${Math.abs(d)}`, { act: () => { wanted = (wanted + d + 360) % 360; edited = performance.now(); led.textContent = deg3(wanted) + '°'; }, dead: (s) => !['AUTO', 'JS_HDG'].includes(s.mode) });
   const hd = el('div', 'grp hd', '<h4>Heading order</h4>'), turn = key('Turn', { act: () => { link.send('heading', wanted); edited = 0; }, dead: (s) => !['AUTO', 'JS_HDG'].includes(s.mode) }); hd.append(led, bump(-10), bump(10), bump(-1), bump(1), turn); turn.classList.add('wide');
   function move(ahead, stbd) { const s = link.state(), h = (s.dp.setpoint.headingDeg * Math.PI) / 180, n = s.dp.setpoint.north + ahead * Math.cos(h) - stbd * Math.sin(h), e = s.dp.setpoint.east + ahead * Math.sin(h) + stbd * Math.cos(h); if (rigDistance(n, e) < RIG_LIMIT) { screen.show('Position'); screen.ask(`<p class="bad">Refused: that is only ${Math.round(rigDistance(n, e))} m from the rig.</p>`, []); } else link.send('setpoint', n, e); }
-  const M = (t, a, b, c) => key(t, { act: () => move(a, b), dead: (s) => s.mode !== 'AUTO', cls: c }), mv = el('div', 'grp mv', '<h4>Move 10 m</h4>');
-  mv.append(M('Ahead', 10, 0, 'n'), M('Port', 0, -10, 'w'), key('Stop', { cls: 'c', act: () => { const s = link.state(); if (s.mode === 'MANUAL') s.thrusters.forEach((t) => link.send('lever', t.name, 0, t.lever.angle)); else link.send('hold'); }, dead: (s) => !['AUTO', 'MANUAL'].includes(s.mode), title: 'Stop and hold here. In Levers: all thrusters to zero' }), M('Stbd', 0, 10, 'e'), M('Astern', -10, 0, 's'));
+  const M = (t, a, b, c) => key(t, { act: () => move(a * size, b * size), dead: (s) => s.mode !== 'AUTO', cls: c }), mv = el('div', 'grp mv', '<h4>Move</h4>'), C = CONFIG.moveChoices; let size = 10;
+  const next = (L, v) => L[(L.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(L[b] - v) ? i : b), 0) + 1) % L.length], small = (t, live, act, cls, title) => { const b = key(t, { act, live, title, cls: 'tiny ' + cls }); mv.append(b); return b; };
+  small('10 m', () => `Step<br>${size} m`, () => { size = next(C.steps, size); }, 'c1', 'How far one press moves her');
+  small('', (s) => `Speed<br>${(s.dp.speed / 0.5144).toFixed(1)} kn`, () => link.send('limits', next(C.speeds, link.state().dp.speed), null), 'c2', 'Speed of planned moves');
+  small('', (s) => `Turn<br>${Math.round(s.dp.turn * 60)}°/min`, () => link.send('limits', null, next(C.turns, link.state().dp.turn)), 'c3', 'Rate of turn for planned heading changes');
+  mv.append(key('Follow<br>ROV', { twice: true, cls: 'tiny c4', act: () => link.send('follow', !link.state().rov.following), lit: (s) => s.rov.following, dead: (s) => s.mode !== 'AUTO', title: 'The ship follows the underwater robot' }));
+  mv.append(M('Ahead', 1, 0, 'n'), M('Port', 0, -1, 'w'), key('Stop', { cls: 'c', act: () => { const s = link.state(); if (s.mode === 'MANUAL') s.thrusters.forEach((t) => link.send('lever', t.name, 0, t.lever.angle)); else link.send('hold'); }, dead: (s) => !['AUTO', 'MANUAL'].includes(s.mode), title: 'Stop and hold here. In Levers: all thrusters to zero' }), M('Stbd', 0, 1, 'e'), M('Astern', -1, 0, 's'));
   low.append(jb, hd, mv); panel.append(low); screws(panel); screws(strip); const gauges = createStrip(strip, { link, open: screen.show });
 
   // ---------- Ten times a second ----------
@@ -65,10 +71,11 @@ export function createDeck({ link, panel, strip }) {
   link.onState((s) => {
     seen = performance.now(); alarmSound(s);
     if (s.t < lastH) for (const k in history) history[k].length = 0;
-    if (s.t - lastH >= 1 || s.t < lastH) { lastH = s.t; const auto = s.mode === 'AUTO', add = (k, v) => { history[k].push(v); if (history[k].length > 600) history[k].shift(); }; add('dist', auto ? s.dp.error.dist : 0); add('hdg', auto || s.mode === 'JS_HDG' ? s.dp.error.headingDeg : 0); add('wind', s.vote.wind.speedKn); add('load', (100 * s.thrusters.reduce((q, t) => q + Math.abs(t.thrust), 0)) / s.thrusters.reduce((q, t) => q + t.max, 0)); if (s.est.valid) add('track', [s.est.north, s.est.east]); }
+    
+    if (s.t - lastH >= 1 || s.t < lastH) { lastH = s.t; const auto = s.mode === 'AUTO', add = (k, v) => { (history[k] ||= []).push(v); if (history[k].length > 600) history[k].shift(); }; add('dist', auto ? s.dp.error.dist : 0); add('hdg', auto || s.mode === 'JS_HDG' ? s.dp.error.headingDeg : 0); add('wind', s.vote.wind.speedKn); add('load', (100 * s.thrusters.reduce((q, t) => q + Math.abs(t.thrust), 0)) / s.thrusters.reduce((q, t) => q + t.max, 0)); const w = s.est.wave; s.refs.forEach((r, i) => { add('ref' + i, r.pos && s.est.valid ? Math.min(20, Math.hypot(r.pos.north - s.est.north - w.north, r.pos.east - s.est.east - w.east)) : null); add('share' + i, r.weight * 100); }); for (const [n, k, f] of [['gyro', 'headingDeg', (v) => ((v - s.vote.heading.value + 540) % 360) - 180], ['anemo', 'speedKn', (v) => v]]) [1, 2, 3].forEach((i) => { const r = s.sensors.find((q) => q.name === n + i)?.reading; add(n + (i - 1), r ? f(r[k]) : null); }); if (s.est.valid) add('track', [s.est.north, s.est.east]); }
     if (++tick % 3) return;
     screen.update(s); gauges.update(s); if (tick % 6) return;
-    K.update(s); line(s); stick.update(s); sheet.update(s); clock.textContent = hms(s.t);
+    K.update(s); line(s); stick.update(s); sheet.update(s); clock.textContent = hms(s.t); light.className = `light s${s.status.level}`; light.lastChild.textContent = s.status.level === 'OFF' ? 'Status off' : `Status ${s.status.level.toLowerCase()}`;
     if (!edited || performance.now() - edited > 15000) { edited = 0; wanted = Math.round(['AUTO', 'JS_HDG'].includes(s.mode) ? s.dp.setpoint.headingDeg : s.est.headingDeg); led.textContent = deg3(wanted) + '°'; } led.classList.toggle('edit', !!edited);
   });
   setInterval(() => { if (seen && performance.now() - seen > 3000) { msg.className = 'msg alarm'; txt.children[1].textContent = 'No contact with the simulator. Is the ship view still open?'; } }, 1000);

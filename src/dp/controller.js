@@ -105,6 +105,13 @@ export function createDpController() {
   }
   const answerReturn = (goBack) => { const o = s.oldSpot; if (!o) return false; s.oldSpot = null; if (goBack) { settle = 0; s.setpoint.north = o.north; s.setpoint.east = o.east; } return true; };
 
+  // How long until the planned move and turn are finished? Run the glide ahead in one-second steps
+  function timeToGo() {
+    if (s.mode !== 'POSITION') return 0; let d = Math.hypot(s.setpoint.north - s.target.north, s.setpoint.east - s.target.east), v = Math.hypot(s.targetVel.north, s.targetVel.east), t = 0; const acc = s.moveSpeed / C.accelTime, brake = s.moveSpeed / C.stopTime;
+    while (d > 0.1 && t < 7200) { const want = Math.min(s.moveSpeed, Math.sqrt(1.6 * brake * d)); v += Math.max(-acc * 1.5, Math.min(acc * 1.5, want - v)); v = Math.max(v, 0.01); d -= v; t++; }
+    const dh = Math.abs(angleDiff(s.setpoint.headingDeg, s.target.headingDeg)); return Math.max(t, !s.vane && dh > 0.5 ? dh / s.turnRate + C.accelTime : 0);
+  }
+
   // Called at 10 Hz. est = Kalman filter output, wind = voted wind
   function update(dt, est, wind) {
     if (s.mode === 'OFF' || !est?.headingValid) { s.demand = zero(); s.parts = { P: zero(), I: zero(), D: zero(), FF: zero() }; if (est) { s.error = { ...s.error, dist: 0 }; } return s.demand; }
@@ -141,5 +148,5 @@ export function createDpController() {
     for (const a of ['X', 'Y', 'N']) s.avg[a] += (I[a] + FF[a] - s.avg[a]) * ka;      // the steady push against the weather alone
     return s.demand;
   }
-  return { state: s, update, setMode, setGains, moveSetpoint, turnSetpoint, setSetpoint, setHeading, setVane, setMoveLimits, answerReturn, headIntoWeather, gains: () => ({ name: gainName, ...K }) };
+  return { state: s, update, timeToGo, setMode, setGains, moveSetpoint, turnSetpoint, setSetpoint, setHeading, setVane, setMoveLimits, answerReturn, headIntoWeather, gains: () => ({ name: gainName, ...K }) };
 }
