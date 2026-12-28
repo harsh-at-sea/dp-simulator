@@ -3,16 +3,15 @@
 //
 // It shows where the DP BELIEVES the ship is (the estimate), her spot (blue
 // cross) with the warning and alarm circles, the track of the last ten minutes,
-// the rig with its 45 m limit line, each position reference as a small letter,
+// the rig with its limit line (her HULL must stay outside), each position reference as a small letter,
 // the wind and the current. Click on it = propose a new position.
 // =============================================================
 import { CONFIG } from '../config.js';
 import { el } from './parts.js';
+import { RIG_LIMIT } from '../utils/rig.js';
 
 const D = Math.PI / 180, P = CONFIG.platform, RANGES = [15, 30, 60, 110, 200];              // metres from the middle to the edge
-export const REF_MARK = { dgps1: 'D1', dgps2: 'D2', fanbeam: 'F', cyscan: 'C', hpr: 'H' }, RIG_LIMIT = 45;
-// Shortest distance from a point to the rig's deck edge
-export const rigDistance = (n, e) => Math.hypot(Math.max(0, Math.abs(n - P.north) - P.deckNorthSouth / 2), Math.max(0, Math.abs(e - P.east) - P.deckEastWest / 2));
+export const REF_MARK = { dgps1: 'D1', dgps2: 'D2', fanbeam: 'F', cyscan: 'C', hpr: 'H' };
 
 export function createPlot(box, { onPick, scale = () => 1, start = 2 }) {
   const canvas = el('canvas', 'plot'), tools = el('div', 'tools'); box.append(canvas, tools);

@@ -17,10 +17,11 @@
 //   Bad visibility           both lasers (Fanbeam + CyScan) lost: fog, heavy rain, something in the way
 //   HPR lost                 the acoustic reference stops (thruster noise / air under the hull)
 //   Drive-off                port azimuth stuck at full thrust at its present angle
+//   DP computer A / B fails  the other one takes over; with both gone there is no DP at all
 //   Reset all                everything back to normal
 // =============================================================
 
-export function createFailures({ model, power, sensors, log }) {
+export function createFailures({ model, power, sensors, computers, log }) {
   const active = {};                       // drill name -> true while it is on
   const REFS = ['dgps1', 'dgps2', 'fanbeam', 'cyscan', 'hpr'];
 
@@ -72,7 +73,10 @@ export function createFailures({ model, power, sensors, log }) {
     set('driveOff', on, on ? `Drive-off: ${t.label} stuck at full thrust, ${Math.round(t.angle)}°` : `Drive-off cleared (${t.label})`);
   }
 
+  function computerFault(name, on) { computers[name] = on ? 'FAILED' : 'OK'; set(`dpc_${name}`, on, `DP computer ${name} ${on ? 'failed' : 'running again'}`); }
+
   function resetAll() {
+    computers.A = computers.B = 'OK';
     for (const t of model.list) { t.tripped = false; t.stuck = null; }
     power.clearFaults();                                                // what the OPERATOR stopped stays stopped
     for (const s of sensors.list) sensors.setFault(s.name, 'ok');
@@ -80,5 +84,5 @@ export function createFailures({ model, power, sensors, log }) {
     log.add('DRILL', 'RESET ALL: thrusters, power and sensors back to normal');
   }
 
-  return { active, tripThruster, blackout, tripGenerator, dgps1Drift, gyro2Freeze, wind1Zero, mru2Freeze, allRefsLost, gnssOutage, laserVisibility, hprLost, cyscanDrift, driveOff, resetAll };
+  return { active, tripThruster, blackout, tripGenerator, dgps1Drift, gyro2Freeze, wind1Zero, mru2Freeze, allRefsLost, gnssOutage, laserVisibility, hprLost, cyscanDrift, driveOff, computerFault, resetAll };
 }

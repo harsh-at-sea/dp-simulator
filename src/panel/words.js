@@ -29,6 +29,8 @@ export function createWords() {
     if (s.dp.oldSpot) return 'Her position is back. The DP stopped her where she is now and waits for your order: go back, or stay? See the Alarms page.';
     const off = s.dp.error.dist, hurt = dead.length ? `Switchboard ${dead.join(' and ')} is dead. ` : out ? `${out} ${out > 1 ? 'thrusters are' : 'thruster is'} out. ` : '';
     if (off > s.radii.alarm) return `${hurt}She is ${off.toFixed(0)} m off her spot and ${e.speedKn > 0.15 && s.dp.error.dist > 8 ? 'the thrusters are fighting to bring her back.' : 'coming back.'}`;
+    if (s.dp.steady.speed) return `Going ahead at a steady ${(s.dp.steady.speed / 0.5144).toFixed(1)} knots. She stops by herself before the rig, or press Speed to stop her.`;
+    if (s.dp.steady.rot) return `Turning steadily to ${s.dp.steady.rot > 0 ? 'starboard' : 'port'} on her spot. Press Turn to stop.`;
     if (go > 1) return `${s.rov.following ? 'Following the ROV' : 'Moving to the new position'}: ${go.toFixed(0)} m to go, about ${clock(s.dp.toGo.seconds)} left.`;
     if (turn > 3 && !s.dp.vane) return `Turning to ${deg3(s.dp.setpoint.headingDeg)}°, about ${clock(s.dp.toGo.seconds)} left, and holding her position at the same time.`;
     if (e.mode === 'DEAD RECKONING') return `No position reference left. The DP is guessing her position from its model of the ship, for ${Math.max(0, 60 - e.drSeconds).toFixed(0)} s more.`;

@@ -13,7 +13,7 @@ import { createScreen } from './screen.js';
 import { createStrip } from './gauges.js';
 import { createJoystick } from './joystick.js';
 import { createCapabilitySheet } from './capabilitySheet.js';
-import { rigDistance, RIG_LIMIT } from './plot.js';
+import { rigDistance, RIG_LIMIT } from '../utils/rig.js';
 import { CONFIG } from '../config.js';
 import { click, silence, alarmSound } from './sound.js';
 
@@ -56,12 +56,14 @@ export function createDeck({ link, panel, strip }) {
   const low = el('div', 'low'), stick = createJoystick({ link }), jb = el('div', 'grp', '<h4>Joystick</h4>'); jb.append(stick.box);
   let wanted = 0, edited = 0; const led = el('div', 'order', '---°'), bump = (d) => key(`${d > 0 ? '+' : '−'}${Math.abs(d)}`, { act: () => { wanted = (wanted + d + 360) % 360; edited = performance.now(); led.textContent = deg3(wanted) + '°'; }, dead: (s) => !['AUTO', 'JS_HDG'].includes(s.mode) });
   const hd = el('div', 'grp hd', '<h4>Heading order</h4>'), turn = key('Turn', { act: () => { link.send('heading', wanted); edited = 0; }, dead: (s) => !['AUTO', 'JS_HDG'].includes(s.mode) }); hd.append(led, bump(-10), bump(10), bump(-1), bump(1), turn); turn.classList.add('wide');
-  function move(ahead, stbd) { const s = link.state(), h = (s.dp.setpoint.headingDeg * Math.PI) / 180, n = s.dp.setpoint.north + ahead * Math.cos(h) - stbd * Math.sin(h), e = s.dp.setpoint.east + ahead * Math.sin(h) + stbd * Math.cos(h); if (rigDistance(n, e) < RIG_LIMIT) { screen.show('Position'); screen.ask(`<p class="bad">Refused: that is only ${Math.round(rigDistance(n, e))} m from the rig.</p>`, []); } else link.send('setpoint', n, e); }
+  function move(ahead, stbd) { const s = link.state(), h = (s.dp.setpoint.headingDeg * Math.PI) / 180, n = s.dp.setpoint.north + ahead * Math.cos(h) - stbd * Math.sin(h), e = s.dp.setpoint.east + ahead * Math.sin(h) + stbd * Math.cos(h); if (rigDistance(n, e, s.dp.setpoint.headingDeg) < RIG_LIMIT) { screen.show('Position'); screen.ask(`<p class="bad">Refused: her hull would be only ${Math.round(rigDistance(n, e, s.dp.setpoint.headingDeg))} m from the rig.</p>`, []); } else link.send('setpoint', n, e); }
   const M = (t, a, b, c) => key(t, { act: () => move(a * size, b * size), dead: (s) => s.mode !== 'AUTO', cls: c }), mv = el('div', 'grp mv', '<h4>Move</h4>'), C = CONFIG.moveChoices; let size = 10;
   const next = (L, v) => L[(L.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(L[b] - v) ? i : b), 0) + 1) % L.length], small = (t, live, act, cls, title) => { const b = key(t, { act, live, title, cls: 'tiny ' + cls }); mv.append(b); return b; };
   small('10 m', () => `Step<br>${size} m`, () => { size = next(C.steps, size); }, 'c1', 'How far one press moves her');
-  small('', (s) => `Speed<br>${(s.dp.speed / 0.5144).toFixed(1)} kn`, () => link.send('limits', next(C.speeds, link.state().dp.speed), null), 'c2', 'Speed of planned moves');
-  small('', (s) => `Turn<br>${Math.round(s.dp.turn * 60)}°/min`, () => link.send('limits', null, next(C.turns, link.state().dp.turn)), 'c3', 'Rate of turn for planned heading changes');
+  small('', (s) => (s.dp.steady.speed ? `Steady<br>${(s.dp.steady.speed / 0.5144).toFixed(1)} kn` : `Speed<br>${(s.dp.speed / 0.5144).toFixed(1)} kn`), () => { const s = link.state(), kn = (v) => `${(v / 0.5144).toFixed(1)} kn`; screen.show('Position'); if (s.dp.steady.speed) { screen.ask('<p>Steady speed is on. Stop the ship?</p>', [['Stop', () => link.send('steadySpeed', 0), true]]); return; }
+    screen.ask('<p>Speed of planned moves</p>', [...C.speeds.map((v) => [kn(v), () => link.send('limits', v, null), Math.abs(v - s.dp.speed) < 0.01]), ['Steady speed', () => setTimeout(() => screen.ask('<p>Keep going ahead at a steady speed. She stops by herself before the rig.</p>', C.steadySpeeds.map((v) => [kn(v), () => link.send('steadySpeed', v)])))]]); }, 'c2', 'Speed of planned moves, or a steady speed');
+  small('', (s) => (s.dp.steady.rot ? 'Turning<br>steady' : `Turn<br>${Math.round(s.dp.turn * 60)}°/min`), () => { const s = link.state(), dm = (v) => `${Math.round(v * 60)}°/min`; screen.show('Position'); if (s.dp.steady.rot) { screen.ask('<p>She keeps turning. Stop the turn?</p>', [['Stop', () => link.send('steadyTurn', 0), true]]); return; }
+    screen.ask('<p>Rate of turn</p>', [...C.turns.map((v) => [dm(v), () => link.send('limits', null, v), Math.abs(v - s.dp.turn) < 0.01]), ['Keep turning', () => setTimeout(() => screen.ask('<p>Keep turning, 20° a minute</p>', [['To port', () => link.send('steadyTurn', -C.steadyTurns[1])], ['To starboard', () => link.send('steadyTurn', C.steadyTurns[1])]]))]]); }, 'c3', 'Rate of turn, or a steady turn');
   mv.append(key('Follow<br>ROV', { twice: true, cls: 'tiny c4', act: () => link.send('follow', !link.state().rov.following), lit: (s) => s.rov.following, dead: (s) => s.mode !== 'AUTO', title: 'The ship follows the underwater robot' }));
   mv.append(M('Ahead', 1, 0, 'n'), M('Port', 0, -1, 'w'), key('Stop', { cls: 'c', act: () => { const s = link.state(); if (s.mode === 'MANUAL') s.thrusters.forEach((t) => link.send('lever', t.name, 0, t.lever.angle)); else link.send('hold'); }, dead: (s) => !['AUTO', 'MANUAL'].includes(s.mode), title: 'Stop and hold here. In Levers: all thrusters to zero' }), M('Stbd', 0, 1, 'e'), M('Astern', -1, 0, 's'));
   low.append(jb, hd, mv); panel.append(low); screws(panel); screws(strip); const gauges = createStrip(strip, { link, open: screen.show });
@@ -80,5 +82,5 @@ export function createDeck({ link, panel, strip }) {
   });
   setInterval(() => { if (seen && performance.now() - seen > 3000) { msg.className = 'msg alarm'; txt.children[1].textContent = 'No contact with the simulator. Is the ship view still open?'; } }, 1000);
   screen.show('Position');
-  return { screen, sheet, scale: () => u, fit };
+  return { screen, sheet, events, history, scale: () => u, fit };
 }

@@ -48,12 +48,13 @@ export function createDpController() {
     oldSpot: null,                                     // after POSITION LOST: where she was told to be before. The operator decides
     error: { ahead: 0, stbd: 0, dist: 0, headingDeg: 0 },
     parts: { P: zero(), I: zero(), D: zero(), FF: zero() }, demand: zero(), wind: { speedKn: 0, fromDeg: 0 }, avgNE: { north: 0, east: 0 }, avg: zero(),
+    steady: { speed: 0, rot: 0 },                      // steady speed ahead (m/s) and steady turn (deg/s): the target never arrives, it keeps moving
     moveSpeed: C.setpointSpeed, turnRate: C.setpointTurnRate,
   };
 
   function setMode(mode, est) {
     if (mode === s.mode) return;
-    s.oldSpot = null; wasLost = false; settle = 0;
+    s.oldSpot = null; wasLost = false; settle = 0; s.steady.speed = s.steady.rot = 0;
     const wasOff = s.mode === 'OFF';
     if (mode !== 'OFF' && est) {                                        // "bumpless": start from where the ship IS
       if (wasOff || mode === 'POSITION') { s.setpoint.north = s.target.north = est.north; s.setpoint.east = s.target.east = est.east; s.targetVel.north = s.targetVel.east = 0; }
@@ -63,12 +64,26 @@ export function createDpController() {
     s.mode = mode;
   }
   const setGains = (n) => { if (C.gainSets[n]) { gainName = n; K = gainsFor(n); } };
-  const moveSetpoint = (dN, dE) => { s.oldSpot = null; s.setpoint.north += dN; s.setpoint.east += dE; };
-  const setSetpoint = (n, e) => { s.oldSpot = null; s.setpoint.north = n; s.setpoint.east = e; };
-  const setHeading = (d) => { s.vane = false; s.setpoint.headingDeg = wrap360(d); };
+  const moveSetpoint = (dN, dE) => { s.oldSpot = null; s.steady.speed = 0; s.setpoint.north += dN; s.setpoint.east += dE; };
+  const setSetpoint = (n, e) => { s.oldSpot = null; s.steady.speed = 0; s.setpoint.north = n; s.setpoint.east = e; };
+  const setHeading = (d) => { s.vane = false; s.steady.rot = 0; s.setpoint.headingDeg = wrap360(d); };
   const turnSetpoint = (d) => setHeading(s.setpoint.headingDeg + d);
-  const setVane = (on) => { s.vane = on && s.mode === 'POSITION'; if (!s.vane) s.setpoint.headingDeg = s.target.headingDeg; };
+  const setVane = (on) => { s.steady.rot = 0; s.vane = on && s.mode === 'POSITION'; if (!s.vane) s.setpoint.headingDeg = s.target.headingDeg; };
   const setMoveLimits = (speed, turn) => { if (speed) s.moveSpeed = speed; if (turn) s.turnRate = turn; };
+
+  // Steady speed: how far does she still go when the order is Stop? First down to the normal move speed, then the soft stop
+  const stopDistance = (v) => { const m = Math.min(v, s.moveSpeed), hard = (1.5 * s.moveSpeed) / C.accelTime; return (v * v - m * m) / (2 * hard) + (m * m) / ((1.6 * s.moveSpeed) / C.stopTime); };
+  function setSteadySpeed(speed) {
+    if (s.mode !== 'POSITION') return;
+    if (speed) { s.oldSpot = null; s.steady.speed = speed; return; }
+    const v = Math.hypot(s.targetVel.north, s.targetVel.east), d = stopDistance(v); s.steady.speed = 0;
+    if (v > 0.01) { s.setpoint.north = s.target.north + (s.targetVel.north / v) * d; s.setpoint.east = s.target.east + (s.targetVel.east / v) * d; }
+  }
+  function setSteadyTurn(rot) {
+    if (s.mode !== 'POSITION') return; s.vane = false;
+    if (rot) { s.steady.rot = rot; return; }
+    const r = s.targetVel.r * RAD2DEG; s.steady.rot = 0; s.setpoint.headingDeg = wrap360(s.target.headingDeg + (Math.sign(r) * r * r) / ((1.6 * s.turnRate) / C.accelTime));
+  }
 
   // Which way does the weather come from? The DP's average push points into it.
   function headIntoWeather() {
@@ -81,11 +96,22 @@ export function createDpController() {
   // The target glides: it speeds up gently, runs at the chosen speed, and slows down in time to stop on the spot
   function glide(dt) {
     const dN = s.setpoint.north - s.target.north, dE = s.setpoint.east - s.target.east, d = Math.hypot(dN, dE), acc = s.moveSpeed / C.accelTime, brake = s.moveSpeed / C.stopTime;
+    if (s.steady.speed) {                                                 // steady speed: run along the heading, the setpoint comes with it
+      const hh = s.target.headingDeg * DEG2RAD, aN = Math.cos(hh) * s.steady.speed - s.targetVel.north, aE = Math.sin(hh) * s.steady.speed - s.targetVel.east, a = Math.hypot(aN, aE), k = a > acc * dt ? (acc * dt) / a : 1;
+      s.targetVel.north += aN * k; s.targetVel.east += aE * k; s.target.north += s.targetVel.north * dt; s.target.east += s.targetVel.east * dt; s.setpoint.north = s.target.north; s.setpoint.east = s.target.east; turn(dt); return;
+    }
     const want = Math.min(s.moveSpeed, Math.sqrt(2 * brake * d * 0.8)), wN = d > 0.01 ? (dN / d) * want : 0, wE = d > 0.01 ? (dE / d) * want : 0;
     const aN = wN - s.targetVel.north, aE = wE - s.targetVel.east, a = Math.hypot(aN, aE), k = a > acc * dt * 1.5 ? (acc * dt * 1.5) / a : 1;
     s.targetVel.north += aN * k; s.targetVel.east += aE * k;
     if (d < 0.05 && Math.hypot(s.targetVel.north, s.targetVel.east) < 0.02) { s.target.north = s.setpoint.north; s.target.east = s.setpoint.east; s.targetVel.north = s.targetVel.east = 0; }
     else { s.target.north += s.targetVel.north * dt; s.target.east += s.targetVel.east * dt; }
+    turn(dt);
+  }
+  function turn(dt) {
+    if (s.steady.rot) {
+      const ra = s.turnRate / C.accelTime, r0 = s.targetVel.r * RAD2DEG, r = r0 + clamp(s.steady.rot - r0, ra * dt);
+      s.target.headingDeg = s.setpoint.headingDeg = wrap360(s.target.headingDeg + r * dt); s.targetVel.r = r * DEG2RAD; return;
+    }
     const dh = angleDiff(s.setpoint.headingDeg, s.target.headingDeg), ra = s.turnRate / C.accelTime, wr = Math.sign(dh) * Math.min(s.turnRate, Math.sqrt(2 * ra * Math.abs(dh) * 0.8)), r0 = s.targetVel.r * RAD2DEG;
     let r = r0 + clamp(wr - r0, ra * dt * 1.5);
     if (Math.abs(dh) < 0.02 && Math.abs(r) < 0.02) { r = 0; s.target.headingDeg = s.setpoint.headingDeg; }
@@ -99,7 +125,7 @@ export function createDpController() {
     if (!est.valid) { if (est.mode === 'POSITION LOST') wasLost = true; return; }
     if (wasLost) { wasLost = false; settle = C.returnSettleSeconds; s.oldSpot = s.oldSpot || { north: s.setpoint.north, east: s.setpoint.east }; }
     if (settle <= 0) return;
-    settle -= dt;
+    settle -= dt; s.steady.speed = s.steady.rot = 0;
     s.setpoint.north = s.target.north = est.north; s.setpoint.east = s.target.east = est.east;
     s.targetVel.north = s.targetVel.east = 0;                             // the D part brakes the drift at once
   }
@@ -148,5 +174,7 @@ export function createDpController() {
     for (const a of ['X', 'Y', 'N']) s.avg[a] += (I[a] + FF[a] - s.avg[a]) * ka;      // the steady push against the weather alone
     return s.demand;
   }
-  return { state: s, update, timeToGo, setMode, setGains, moveSetpoint, turnSetpoint, setSetpoint, setHeading, setVane, setMoveLimits, answerReturn, headIntoWeather, gains: () => ({ name: gainName, ...K }) };
+  // Where would she stop if the order came now?
+  const stopsAt = () => { const v = Math.hypot(s.targetVel.north, s.targetVel.east), k = v > 0.01 ? stopDistance(v) / v : 0; return { north: s.target.north + s.targetVel.north * k, east: s.target.east + s.targetVel.east * k }; };
+  return { state: s, update, timeToGo, setSteadySpeed, setSteadyTurn, stopsAt, setMode, setGains, moveSetpoint, turnSetpoint, setSetpoint, setHeading, setVane, setMoveLimits, answerReturn, headIntoWeather, gains: () => ({ name: gainName, ...K }) };
 }

@@ -2,6 +2,7 @@
 let ctx = null, silenced = false, next = 0, lastSeen = '';
 window.addEventListener('pointerdown', () => { ctx ||= new AudioContext(); if (ctx.state === 'suspended') ctx.resume(); });
 function tone(f, at, len, vol = 0.07) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + 0.01); g.gain.setValueAtTime(vol, at + len - 0.03); g.gain.linearRampToValueAtTime(0, at + len); o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + len); }
+export const audio = () => ctx;                                     // the one audio device of this window (null until the first click)
 export const click = () => { if (ctx) tone(1900, ctx.currentTime, 0.035, 0.03); };
 export function alarmSound(s) {
   const now = performance.now(), key = s.alarms.filter((a) => !a.acked).map((a) => a.id).join(); if (key !== lastSeen) { if (key.length > lastSeen.length) silenced = false; lastSeen = key; }     // a NEW alarm ends the silence

@@ -28,7 +28,7 @@ export const DRILLS = [
   { id: 'blackout', name: 'Half the ship in rough weather', weather: 'Rough', failAfter: 40, seconds: 260, brief: 'Rough weather. Hold her on this spot and act when something is wrong.', start: (f) => f.blackout('A', true),
     checks: [{ by: 45, points: 20, text: 'Alarms acknowledged', test: (c) => c.ackedAll }, { by: 60, points: 45, text: 'Bow ordered into the weather', test: (c) => c.dp.vane || Math.abs(wrap180(c.dp.setpoint.headingDeg - c.windFrom)) < 12 }, { by: 240, points: 20, text: 'Bow within 15° of the wind', test: (c) => Math.abs(wrap180(c.heading - c.windFrom)) < 15 }, { keep: true, points: 15, text: 'Never more than 15 m off, bus tie left open', test: (c) => c.off < 15 && !c.power.busTieClosed }] },
   { id: 'lost', name: 'All position references lost', weather: 'Moderate', failAfter: 35, seconds: 260, brief: 'Hold her on this spot. Something will fail and come back later. Finish with the ship safe in Auto position.', start: (f) => f.allRefsLost(true), later: [110, (f) => f.allRefsLost(false)],
-    checks: [{ by: 60, points: 35, text: 'Joystick taken before the position was lost', test: (c) => c.mode === 'JOYSTICK' || c.mode === 'JS_HDG' }, { by: 60, points: 10, text: 'Alarms acknowledged', test: (c) => c.ackedAll }, { by: 230, after: 112, points: 30, text: 'Back in Auto position when the references returned', test: (c) => c.mode === 'AUTO' && c.est.valid }, { keep: true, points: 25, text: 'Never more than 40 m from the start or 45 m from the rig', test: (c) => c.fromStart < 40 && c.rig > 45 }] },
+    checks: [{ by: 60, points: 35, text: 'Joystick taken before the position was lost', test: (c) => c.mode === 'JOYSTICK' || c.mode === 'JS_HDG' }, { by: 60, points: 10, text: 'Alarms acknowledged', test: (c) => c.ackedAll }, { by: 230, after: 112, points: 30, text: 'Back in Auto position when the references returned', test: (c) => c.mode === 'AUTO' && c.est.valid }, { keep: true, points: 25, text: 'Never more than 40 m from the start, or hull nearer than 25 m to the rig', test: (c) => c.fromStart < 40 && c.rig > 25 }] },
 ];
 export const PASS = 70;
 
@@ -38,7 +38,7 @@ export function createDrills({ sim, log }) {
 
   function look() {
     const ship = physics.state, est = nav.estimate(), dn = ship.north - run.spot.north, de = ship.east - run.spot.east, h = (run.spot.headingDeg * Math.PI) / 180, sn = dp.state.setpoint.north - run.spot.north, se = dp.state.setpoint.east - run.spot.east;
-    return { mode: sim.mode(), dp: dp.state, est, heading: ship.headingDeg, off: sim.mode() === 'AUTO' ? dp.state.error.dist : Math.hypot(dn, de), fromStart: Math.hypot(dn, de), astern: -(dn * Math.cos(h) + de * Math.sin(h)), abeam: -dn * Math.sin(h) + de * Math.cos(h), spotMoved: Math.hypot(sn, se), rig: rigDistance(ship.north, ship.east), windFrom: env.now.windFromDeg,
+    return { mode: sim.mode(), dp: dp.state, est, heading: ship.headingDeg, off: sim.mode() === 'AUTO' ? dp.state.error.dist : Math.hypot(dn, de), fromStart: Math.hypot(dn, de), astern: -(dn * Math.cos(h) + de * Math.sin(h)), abeam: -dn * Math.sin(h) + de * Math.cos(h), spotMoved: Math.hypot(sn, se), rig: rigDistance(ship.north, ship.east, ship.headingDeg), windFrom: env.now.windFromDeg,
       power: power.state, has: (id) => alarms.list.some((a) => a.id === id && a.time >= run.t0), ackedAll: run.raised && alarms.list.every((a) => a.acked), ref: (n) => nav.references.list().find((r) => r.name === n), thruster: (n) => thr.byName[n], gen: (n) => power.state.gens.find((g) => g.name === n) };
   }
   function start(id, student = '') {
@@ -50,7 +50,7 @@ export function createDrills({ sim, log }) {
   }
   function finish() {
     const score = run.checks.reduce((n, c) => n + (c.state === 'done' ? c.points : 0), 0);
-    lastResult = { id: run.d.id, name: run.d.name, student: run.student, score, pass: score >= PASS, maxOff: run.maxOff, checks: run.checks, wall: Date.now() };
+    lastResult = { startT: run.t0, failT: run.d.failAfter ? run.failAt : null, endT: sim.time(), id: run.d.id, name: run.d.name, student: run.student, score, pass: score >= PASS, maxOff: run.maxOff, checks: run.checks, wall: Date.now() };
     log.add('DRILL', `EXERCISE ENDED: ${score} of 100, ${score >= PASS ? 'passed' : 'not passed'}`); run = null; failures.resetAll();
   }
   function stop(say = true) { if (run && say) log.add('DRILL', 'EXERCISE STOPPED by the instructor'); if (run) failures.resetAll(); run = null; lastResult = null; }

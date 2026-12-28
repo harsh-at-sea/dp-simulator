@@ -6,7 +6,9 @@
 //   Position, Thrust, Power, Sensors, Capability, Status, Trends, Alarms
 // =============================================================
 import { el, deg3, hms, line, circle, text } from './parts.js';
-import { createPlot, rigDistance, RIG_LIMIT } from './plot.js';
+import { createPlot } from './plot.js';
+import { rigDistance, RIG_LIMIT } from '../utils/rig.js';
+import { CONFIG } from '../config.js';
 import { click } from './sound.js';
 import { alarmHelp } from './alarmHelp.js';
 
@@ -21,8 +23,8 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   function ask(html, buttons) { asking.innerHTML = html; for (const [t, fn, main] of [...buttons, [buttons.length ? 'Cancel' : 'Close', () => {}]]) { const b = el('button', main ? 'main' : '', t); b.onclick = () => { fn(); asking.hidden = true; proposal = null; plot?.setMark(null); }; asking.append(b); } asking.hidden = false; }
   function propose(n, e) {
     const s = link.state(); if (!s) return; if (s.mode !== 'AUTO') { ask('<p>Press <b>Auto position</b> twice first. Then click where the ship should go.</p>', []); return; }
-    const d = Math.hypot(n - s.est.north, e - s.est.east), brg = Math.atan2(e - s.est.east, n - s.est.north) / D, rig = rigDistance(n, e), min = Math.max(1, Math.round((d / s.dp.speed + 35) / 60)); proposal = { n, e }; plot?.setMark(proposal);
-    ask(rig < RIG_LIMIT ? `<p class="bad">Refused: only ${f0(rig)} m from the rig. The limit is ${RIG_LIMIT} m.</p>` : `<p>Move ${f0(d)} m, bearing ${deg3(brg)}°? About ${min} min.${rig < RIG_LIMIT + 25 ? ` <span class="warn">Only ${f0(rig)} m from the rig.</span>` : ''}</p>`, rig < RIG_LIMIT ? [] : [['Go', () => link.send('setpoint', n, e), true]]);
+    const d = Math.hypot(n - s.est.north, e - s.est.east), brg = Math.atan2(e - s.est.east, n - s.est.north) / D, rig = rigDistance(n, e, s.dp.setpoint.headingDeg), min = Math.max(1, Math.round((d / s.dp.speed + 35) / 60)); proposal = { n, e }; plot?.setMark(proposal);
+    ask(rig < RIG_LIMIT ? `<p class="bad">Refused: her hull would be ${f0(rig)} m from the rig. The limit is ${RIG_LIMIT} m.</p>` : `<p>Move ${f0(d)} m, bearing ${deg3(brg)}°? About ${min} min.${rig < RIG_LIMIT + 25 ? ` <span class="warn">Only ${f0(rig)} m from the rig.</span>` : ''}</p>`, rig < RIG_LIMIT ? [] : [['Go', () => link.send('setpoint', n, e), true]]);
   }
 
   // ---------- Position ----------
@@ -42,9 +44,13 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   // ---------- Thrust: what the DP asks for and what each thruster gives ----------
   pages.Thrust = () => {
     const t = el('div', 'pad'), v = el('div'), acts = el('div', 'acts4'); t.append(acts, v); page.append(t);
-    const B = link.state()?.thrusters.map((q) => { const b = el('button', 'do'); acts.append(b); return [q.name, b]; }) || [];
-    for (const [n, b] of B) b.onclick = () => { click(); const q = link.state().thrusters.find((x) => x.name === n); if (!q.selected) { link.send('select', n, true); return; } const left = link.state().thrusters.filter((x) => x.status === 'OK' && x.name !== n).length; ask(`<p>Stop ${q.label} and take it out of DP? ${left} thruster${left === 1 ? '' : 's'} left to hold her.</p>`, [['Take out', () => link.send('select', n, false), true]]); };
+    let B = [];
+    const build = () => {
+      B = link.state().thrusters.map((q) => { const b = el('button', 'do'); acts.append(b); return [q.name, b]; });
+      for (const [n, b] of B) b.onclick = () => { click(); const q = link.state().thrusters.find((x) => x.name === n); if (!q.selected) { link.send('select', n, true); return; } const left = link.state().thrusters.filter((x) => x.status === 'OK' && x.name !== n).length; ask(`<p>Stop ${q.label} and take it out of DP? ${left} thruster${left === 1 ? '' : 's'} left to hold her.</p>`, [['Take out', () => link.send('select', n, false), true]]); };
+    };
     return (s) => {
+      if (!B.length) build();
       B.forEach(([n, b]) => { const q = s.thrusters.find((x) => x.name === n), w = `${q.selected ? 'Take out' : 'Put in DP'}<small>${q.label}</small>`; if (b.innerHTML !== w) b.innerHTML = w; b.classList.toggle('off', !q.selected); });
       v.innerHTML = `<table><tr><th>Thruster<th>Ordered<th>Gives<th>Lost<th>Power<th>State</tr>${s.thrusters.map((q) => `<tr><td>${q.label}<td>${f0(q.cmdThrust)} kN<td>${f0(q.thrust)} kN<td class="${q.loss < 0.7 ? 'warn' : ''}">${f0((1 - q.loss) * 100)}%<td>${f0(q.kw)} kW<td class="${q.status === 'OK' ? 'ok' : q.status === 'LIMITED' || q.status === 'NOT IN DP' ? 'warn' : 'bad'}">${q.status === 'OK' ? 'in DP' : q.status.toLowerCase().replace(' dp', ' DP')}</tr>`).join('')}</table><h5>How the DP works out the push it needs</h5><table><tr><th><th>To get back<th>To slow down<th>Current<th>Wind<th>Total</tr>${[['X', 'Ahead, kN'], ['Y', 'Starboard, kN'], ['N', 'Turning, kN·m']].map(([a, n]) => `<tr><td>${n}${['P', 'D', 'I', 'FF'].map((p) => `<td>${f0(s.dp.parts[p][a])}`).join('')}<td><b>${f0(s.dp.demand[a])}</b></tr>`).join('')}</table>`; }; };
 
@@ -63,8 +69,18 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   };
 
   // ---------- Sensors: five position references, and three each of gyro, wind sensor and MRU ----------
+  // Tests: why a position reference is used or not. The same tests the DP makes, ten times a second (dp/references.js)
+  const TESTS = [['data', 'Data', 's old'], ['frozen', 'Frozen', 's the same'], ['jump', 'Jump', ''], ['middle', 'Middle', 'm'], ['model', 'Model', 'm']];
+  const WHYBAD = { data: () => 'sends nothing new', frozen: (q) => `has sent the same reading for ${q.value.toFixed(0)} s`, jump: (q) => `jumped more than ${q.limit} m. It stays out for 10 s`, middle: (q) => `is ${q.value.toFixed(1)} m from the middle of the others. The limit is ${q.limit} m`, model: (q) => `is ${q.value.toFixed(1)} m from where the ship model puts her. The limit is ${q.limit} m` };
+  let sensorTab = 'Now'; const tabs = (t) => { const pick = el('div', 'pick2'); for (const n of ['Now', 'Tests']) { const b = el('button', n === sensorTab ? 'on' : '', n); b.onclick = () => { click(); sensorTab = n; show('Sensors'); }; pick.append(b); } t.append(pick); };
+  function testPage() {
+    const t = el('div', 'pad'), v = el('div'); tabs(t); t.append(v); page.append(t);
+    return (s) => { const bad = s.refs.filter((r) => r.enabled).flatMap((r) => TESTS.filter(([k]) => r.tests?.[k].state === 'bad').slice(0, 1).map(([k]) => `<b class="bad">${r.label}</b> ${WHYBAD[k](r.tests[k])}.`));
+      v.innerHTML = `<table class="tests"><tr><th>Reference${TESTS.map(([, n]) => `<th>${n}`).join('')}<th>Share</tr>${s.refs.map((r) => `<tr><td>${r.label}${TESTS.map(([k, , u]) => { const q = r.tests?.[k]; return !q || q.state === 'idle' ? '<td class="dim">–' : `<td class="${q.state === 'ok' ? 'ok' : 'bad'}"><i class="led ${q.state === 'ok' ? 'g' : 'r'}"></i>${q.value === null || k === 'jump' ? (q.state === 'ok' ? 'none' : 'yes') : `${q.value.toFixed(1)} ${u[0]}`}`; }).join('')}<td>${f0(r.weight * 100)}%</tr>`).join('')}</table><p class="note">${bad.length ? bad.join(' ') : 'All pass. A reference that fails one test is not used until it passes again.'}</p><p class="note"><b>Data</b> is it sending. <b>Frozen</b> does it repeat itself. <b>Jump</b> did it leap. <b>Middle</b> how far from the middle of the others. <b>Model</b> how far from the ship model, used when fewer than three are left.</p>`; };
+  }
   pages.Sensors = () => {
-    const t = el('div', 'pad two'); page.append(t); let shape = ''; t.onclick = (e) => { const n = e.target.dataset.ref; if (n) { click(); link.send('reference', n, !link.state().refs.find((r) => r.name === n).enabled); } };
+    if (sensorTab === 'Tests') return testPage();
+    const o = el('div', 'pad'), t = el('div', 'two'); tabs(o); o.append(t); page.append(o); let shape = ''; t.onclick = (e) => { const n = e.target.dataset.ref; if (n) { click(); link.send('reference', n, !link.state().refs.find((r) => r.name === n).enabled); } };
     return (s) => {
       const st = s.vote.sensors, R = (n) => s.sensors.find((q) => q.name === n)?.reading, key = s.refs.map((r) => r.enabled).join(); if (key !== shape) { shape = key; t.innerHTML = `<div><h5>Where is she?</h5><table class="refs">${s.refs.map((r) => `<tr id="r_${r.name}"><td><i class="led"></i>${r.label}<small>${REF_KIND[r.name]}</small><td><td><button data-ref="${r.name}">${r.enabled ? 'Remove' : 'Use'}</button></tr>`).join('')}</table><p class="note rs"></p></div><div class="votes"></div>`; }
       for (const r of s.refs) { const c = t.querySelector('#r_' + r.name), off = r.pos ? Math.hypot(r.pos.north - s.est.north - s.est.wave.north, r.pos.east - s.est.east - s.est.wave.east) : NaN; c.querySelector('.led').className = `led ${!r.enabled ? '' : r.weight > 0 ? 'g' : 'r'}`; c.cells[1].textContent = !r.enabled ? 'removed' : r.weight > 0 ? `${f1(off)} m` : r.status.toLowerCase(); }
@@ -87,9 +103,14 @@ export function createScreen({ link, events, history, scale, openSheet }) {
 
   // ---------- Status: the traffic light (dp/status.js). The worst line decides ----------
   const MEANS = { GREEN: 'All normal. Work.', BLUE: 'Something changed, but she is safe. Stop, look and talk.', YELLOW: 'One more failure may be too much. Make the work safe and get ready to leave.', RED: 'Do not trust her to hold. Stop now and move away.', OFF: 'The light works in Auto position only.' };
+  const LIMITS = [['warn', 'Off position, yellow', ' m'], ['alarm', 'Off position, red', ' m'], ['hdgWarn', 'Off heading, yellow', '°'], ['hdgAlarm', 'Off heading, red', '°'], ['refs', 'References that must be in use', '']];
+  let editing = false;
   pages.Status = () => {
-    const t = el('div', 'pad'); page.append(t);
-    return (s) => { const q = s.status; t.innerHTML = `<div class="stat s${q.level}"><b>${q.level === 'OFF' ? 'Off' : q.level[0] + q.level.slice(1).toLowerCase()}</b><span>${MEANS[q.level]}</span></div><table>${q.rows.map((r) => `<tr><td><i class="lamp s${['GREEN', 'BLUE', 'YELLOW', 'RED'][r.level]}"></i>${r.name}<td>${r.value}<td>${r.level ? r.why : ''}</tr>`).join('')}</table>`; };
+    const t = el('div', 'pad'), pick = el('div', 'pick2'), v = el('div'); t.append(pick, v); page.append(t);
+    const acts = Object.keys(CONFIG.status.activities).map((n) => { const b = el('button', '', n); b.onclick = () => { click(); link.send('activity', n); }; pick.append(b); return [n, b]; }), ed = el('button', 'right', 'Change limits'); ed.onclick = () => { click(); editing = !editing; show('Status'); }; ed.classList.toggle('on', editing); pick.append(ed);
+    let cells = null; if (editing) { v.innerHTML = `<table class="lim">${LIMITS.map(([k, n]) => `<tr><td>${n}<td><button data-k="${k}" data-d="0" aria-label="${n}, less">−</button><b></b><button data-k="${k}" data-d="1" aria-label="${n}, more">+</button></tr>`).join('')}</table><p class="note">These limits drive the light and the alarms. Choosing a kind of work again puts its own numbers back. They are training values, not a real vessel's ASOG.</p>`; cells = [...v.querySelectorAll('b')]; v.onclick = (e) => { const k = e.target.dataset.k; if (k) { click(); link.send('limit', k, e.target.dataset.d === '1'); } }; }
+    return (s) => { const q = s.status; acts.forEach(([n, b]) => b.classList.toggle('on', n === q.activity)); if (cells) { cells.forEach((c, i) => { c.textContent = `${s.radii[LIMITS[i][0]]}${LIMITS[i][2]}`; }); return; }
+      v.innerHTML = `<div class="stat s${q.level}"><b>${q.level === 'OFF' ? 'Off' : q.level[0] + q.level.slice(1).toLowerCase()}</b><span>${MEANS[q.level]}</span></div><table>${q.rows.map((r) => `<tr><td><i class="lamp s${['GREEN', 'BLUE', 'YELLOW', 'RED'][r.level]}"></i>${r.name}<td>${r.value}<td>${r.level ? r.why : ''}</tr>`).join('')}</table>`; };
   };
 
   // ---------- Trends: the last ten minutes, of the ship and of the sensors ----------
@@ -124,9 +145,10 @@ export function createScreen({ link, events, history, scale, openSheet }) {
   };
 
   const buttons = Object.fromEntries(Object.keys(pages).map((n) => { const b = el('button', '', n); b.onclick = () => { click(); show(n); }; soft.append(b); return [n, b]; }));
-  function show(n) { name = n; plot = null; page.replaceChildren(); page.className = 'page pg-' + n.toLowerCase(); fill = pages[n](); page.scrollTop = 0; for (const [k, b] of Object.entries(buttons)) b.classList.toggle('on', k === n); if (link.state()) fill(link.state()); }
+  function show(n) { asking.hidden = true; name = n; plot = null; page.replaceChildren(); page.className = 'page pg-' + n.toLowerCase(); fill = pages[n](); page.scrollTop = 0; for (const [k, b] of Object.entries(buttons)) b.classList.toggle('on', k === n); if (link.state()) fill(link.state()); }
   let k = 0;
   return { glass, soft, show, ask, propose, page: () => name, update(s) {
+    if (s.replay) asking.hidden = true;
     if (proposal && s.mode !== 'AUTO') { asking.hidden = true; proposal = null; plot?.setMark(null); }
     if (name === 'Position' || k++ % 3 === 0) fill(s);
     buttons.Alarms.classList.toggle('mark', !!s.unacked); buttons.Capability.classList.toggle('mark', !['OK', 'IDLE'].includes(s.ca.status)); buttons.Sensors.classList.toggle('mark', s.refs.some((r) => r.enabled && !r.weight) || Object.values(s.vote.sensors).some((v) => v !== 'OK')); buttons.Power.classList.toggle('mark', s.power.buses.some((b) => !b.alive));

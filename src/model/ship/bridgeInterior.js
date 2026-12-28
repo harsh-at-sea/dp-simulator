@@ -156,6 +156,7 @@ export function buildBridgeInterior() {
     k.box(M.black, 0.3, 0.13, 0.12, -1.2, 1.0, 0.14, { b: 0.015 }); for (let i = 0; i < 6; i++) k.box(M.stitch, 0.2, 0.006, 0.004, -1.2, 0.96 + i * 0.016, 0.203, { b: 0 });       // printer / talk-back
   }, Math.PI);
   screen('scrDpPosition', 0.7, 0.43, -0.4, Y + 1.19, zA - 0.24, Math.PI, 0.2); screen('scrDpThrusters', 0.7, 0.43, 0.4, Y + 1.19, zA - 0.24, Math.PI, 0.2);
+  screen('camA', 0.72, 0.42, -0.42, Y + 2.02, zA - 0.12, Math.PI, -0.16); screen('camB', 0.72, 0.42, 0.42, Y + 2.02, zA - 0.12, Math.PI, -0.16);      // two camera pictures over the desk (view/cctv.js)
   for (const s of [-1, 1]) {                                       // side stations, turned in towards the operator
     k.move(s * 2.55, Y + 0.03, zA - 0.02, () => {
       desk(2.0, { h: 0.74 });

@@ -12,9 +12,9 @@
 // ship too close to the rig.
 // =============================================================
 import { CONFIG } from '../config.js';
+import { rigDistance } from '../utils/rig.js';
 
-const F = CONFIG.follow, P = CONFIG.platform;
-export const rigDistance = (n, e) => Math.hypot(Math.max(0, Math.abs(n - P.north) - P.deckNorthSouth / 2), Math.max(0, Math.abs(e - P.east) - P.deckEastWest / 2));
+const F = CONFIG.follow;
 
 export function createRov() {
   const s = { launched: false, following: false, north: 0, east: 0, depth: F.rovDepth, headingDeg: 180, seen: null, centre: null, radius: F.watchRadius, stopped: '' };
@@ -39,7 +39,7 @@ export function createRov() {
     if (!s.following) return null;
     if (!s.centre) { s.centre = { ...s.seen }; return null; }
     const dn = s.seen.north - s.centre.north, de = s.seen.east - s.centre.east; if (Math.hypot(dn, de) < s.radius) return null;
-    if (rigDistance(setpoint.north + dn, setpoint.east + de) < F.rigLimit) { stop('the next step would be too close to the rig'); return null; }
+    if (rigDistance(setpoint.north + dn, setpoint.east + de, setpoint.headingDeg) < F.rigLimit) { stop('the next step would be too close to the rig'); return null; }
     s.centre = { ...s.seen }; return { north: dn, east: de };
   }
   return { state: s, launch, recall, step, start, stop, follow };

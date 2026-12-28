@@ -21,17 +21,20 @@ Download this folder and double-click **START SIMULATOR.bat**. Chrome opens by i
 Press **How she holds** over the picture. Six cards show the DP loop while it runs: sensors, voting, Kalman filter, controller, thrust allocation, and the ship. Click a card and the camera goes to that part. **Walk me through** plays all six. A card turns red when that step has trouble: start a failure in **Instructor** and see where the DP catches it.
 
 ## Exercises with a score
-**Instructor** (or `instructor.html` on a second screen the student cannot see) starts one of six exercises. Something fails after a while, and the right actions give points: 70 of 100 to pass. The limits are our own (GUESS), not an official test. Names and results stay in that window; *Save as text file* keeps them.
+**Instructor** (or `instructor.html` on a second screen the student cannot see) starts one of six exercises. Something fails after a while, and the right actions give points: 70 of 100 to pass. The limits are our own (GUESS), not an official test. When it is over, **Watch the replay** plays it again with the failure, the alarms and your actions marked. Names and results stay in that window; *Save as text file* keeps them.
+
+## Replay and sound
+**Replay** over the picture plays the last minutes again: ship, waves, panel and all. Change the camera while it runs. **Sound** (bottom right) has three steps; it is made by the browser, there are no sound files.
 
 ## The control panel in one minute
 1. The line above the gauges says in plain words what the DP is doing now. Green lamp = holding.
 2. Mode keys must be pressed **twice** (the first press turns amber). **Standby** = DP off. **Levers** = drag the needles on the gauges, one thruster each. **Joystick** = push the whole ship. **Joystick + heading** = you push, the DP keeps the heading. **Auto position** = the DP holds everything. **Bow to weather** = it also turns the bow into the weather.
-3. Move her: the Move keys (10 m), or click on the black screen or on the sea, then **Go**. Less than 45 m from the rig is refused.
+3. Move her: the Move keys (10 m), or click on the black screen or on the sea, then **Go**. An order that brings her hull nearer than 25 m to the rig is refused.
 4. Keys under the screen: Position, Thrust, Power, Sensors, Capability, Status, Trends, Alarms. A red dot = look here. On the Alarms page, click an alarm to read what it means and what to do.
 5. **Capability, Open the plot and table**: the DP capability sheet. A printed copy for three currents is in `docs/`.
-6. **Status light** at the top: green, blue, yellow, red. Click it to see the reasons (`src/dp/status.js`). It is our own simple table, not a real vessel's ASOG.
+6. **Status light** at the top: green, blue, yellow, red. Click it to see the reasons (`src/dp/status.js`). Choose the kind of work (normal, close to the rig, standing by) and change the limits there. They are our own numbers, not a real vessel's ASOG.
 7. **Thrust** page: take a thruster out of DP or put it back. **Power** page: stop and start generators (12 s). *Automatic start* brings a stopped generator in when it is needed.
-8. The corner keys around **Move** set the step, the speed and the rate of turn. **Follow ROV**: she follows a small underwater robot, and stands still until it leaves its circle.
+8. The corner keys around **Move** set the step, the speed and the rate of turn. *Steady speed* and *Keep turning* go on until you stop them; she stops by herself before the rig. **Follow ROV**: she follows a small underwater robot, and stands still until it leaves its circle.
 Joystick keys: W A S D to push, Q E to turn. A USB gamepad works too.
 
 Sensors: 5 position references (DGPS 1, DGPS 2, Fanbeam, CyScan, HPR), 3 gyros, 3 wind sensors, 3 MRUs. With three of a kind, one bad sensor is outvoted by the other two.
@@ -54,6 +57,11 @@ Sensors: 5 position references (DGPS 1, DGPS 2, Fanbeam, CyScan, HPR), 3 gyros, 
 | | `alarmHelp.js` | For every alarm: what it means and what to do |
 | | `capabilitySheet.js` | Capability plot and table, print and save (numbers: `src/dp/capability.js`) |
 | Status light | `src/dp/status.js` | Seven lines, the worst one decides the colour |
+| Replay | `src/wire/link.js`, `src/view/replay.js` | Keeps a tape of snapshots and plays it in place of the live ones |
+| Sound | `src/view/ambience.js` | Sea, wind and thrusters from noise and simple tones |
+| Bridge cameras | `src/view/cctv.js` | Two small live pictures over the DP desk |
+| Two DP computers | `src/sim/core.js`, `src/dp/failures.js` | One in command, the spare takes over by itself |
+| Distance to the rig | `src/utils/rig.js` | Hull to deck edge; used by the DP, the panel and the 3D guides |
 | Follow target | `src/sim/rov.js` | The ROV, its watch circle and the steps of the setpoint |
 | Exercises | `src/sim/drills.js`, `src/instructor/` | What fails, what gives points; the instructor's window and the student's card |
 | How she holds | `src/view/howSheHolds.js` | The DP loop live in six steps, each linked to the ship in the 3D picture |
@@ -69,7 +77,7 @@ Every number is in `src/config.js`. **GUESS** marks a model value that is not fr
 `tools/make_textures.py` and `make_cloud_noise.mjs` made the files in `assets/` (no photos, nothing downloaded).
 
 ## Honest limits
-- The capability sheet uses this simulator's own forces, keeps 10 % for gusts and counts groups of big waves 1.5 times. `test/capabilityCheck.mjs` tests it on the simulated ship: inside the limit she stays within about 5 m, except in big waves from dead astern, where she wanders 10 to 20 m. It is not a class-approved document.
+- The capability sheet uses this simulator's own forces, keeps 10 % for gusts and counts groups of big waves 1.5 times. `test/capabilityCheck.mjs` tests it on the simulated ship: a little inside the limit she stays within about 5 m, from every side. It is not a class-approved document.
 - The guides (ring, beams, jets) do not exist on a real ship. The "tonnes of weather" is read from the thrusters, which is right while she keeps still.
 - The ship is 80 m at the waterline and about 82 m over the raked bow.
 - She carries two masthead lights, but closer together than COLREG Annex I asks for an 80 m ship; the main mast stands forward to keep the cargo deck clear.

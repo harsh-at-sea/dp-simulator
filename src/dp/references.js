@@ -137,6 +137,8 @@ export function createReferences(sensors) {
       for (const r of candidates) r.status = 'OK';
     }
 
+    showTests(t, heading, estimate, candidates);
+
     // Weights from each reference's jitter around the average of the OTHER accepted references
     const accepted = candidates.filter((r) => r.status === 'OK');
     for (const r of accepted) {
@@ -155,6 +157,23 @@ export function createReferences(sensors) {
     for (const r of Object.values(refs)) r.weight = r.accepted ? (1 / r.variance) / total : 0;
 
     return accepted.map((r) => ({ name: r.name, north: r.pos.north, east: r.pos.east, variance: r.variance, fresh: r.fresh }));
+  }
+
+  // The same tests as above, written down one by one, so the operator (and a judge) can see WHY a
+  // reference is used or not. 'ok', 'bad', or 'idle' when the test is not needed now.
+  function showTests(t, heading, estimate, candidates) {
+    const enough = candidates.length >= 3, mN = enough ? median(candidates.map((r) => r.pos.north)) : 0, mE = enough ? median(candidates.map((r) => r.pos.east)) : 0;
+    for (const r of Object.values(refs)) {
+      const live = r.enabled && !!sensors.byName[r.name].reading && heading !== null, seen = live && !!r.pos, T = (state, value, limit) => ({ state, value, limit });
+      const still = t - r.frozenSince, age = t - r.lastTime, mid = seen && enough ? Math.hypot(r.pos.north - mN, r.pos.east - mE) : null, pre = seen && estimate?.valid ? Math.hypot(r.pos.north - estimate.north, r.pos.east - estimate.east) : null;
+      r.tests = {
+        data: T(!r.enabled ? 'idle' : live && age <= 3 ? 'ok' : 'bad', live ? age : null, 3),
+        frozen: T(!live ? 'idle' : still > R.frozenSeconds ? 'bad' : 'ok', live ? still : null, R.frozenSeconds),
+        jump: T(!live ? 'idle' : t < r.jumpUntil ? 'bad' : 'ok', null, R.jumpLimit),
+        middle: T(mid === null ? 'idle' : mid > R.medianLimit ? 'bad' : 'ok', mid, R.medianLimit),
+        model: T(pre === null || enough ? 'idle' : pre > R.innovationLimit ? 'bad' : 'ok', pre, R.innovationLimit),
+      };
+    }
   }
 
   function setEnabled(name, on) { if (refs[name]) refs[name].enabled = on; }

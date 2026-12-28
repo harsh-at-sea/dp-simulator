@@ -10,7 +10,7 @@
 // =============================================================
 import { el, circle, line, text, ticks, arcPath, pol } from './parts.js';
 import { createWords } from './words.js';
-import { rigDistance } from './plot.js';
+import { rigDistance, RIG_LIMIT } from '../utils/rig.js';
 
 const NAME = { bowTunnel1: 'Bow tunnel 1', bowTunnel2: 'Bow tunnel 2', sternAzimuthPort: 'Azimuth port', sternAzimuthStbd: 'Azimuth starboard' };
 const HULL = [[42, 0], [40, 2.6], [36, 5.2], [30, 7.4], [22, 8.8], [14, 9], [-28, 9], [-40, 7.8], [-40, -7.8], [-28, -9], [14, -9], [22, -8.8], [30, -7.4], [36, -5.2], [40, -2.6]];
@@ -57,7 +57,7 @@ export function createStrip(root, { link, open }) {
     s.power.buses.forEach((b, i) => { const [d, cells, em] = bars[i], p = b.alive ? b.loadPercent : 0; d.classList.toggle('dead', !b.alive); cells.forEach((c, j) => { c.className = b.alive && p > j * 8.33 ? (j > 9 ? 'r' : j > 7 ? 'a' : 'g') : ''; }); em.textContent = b.alive ? `${Math.round(p)}%` : 'Dead'; });
     tie.textContent = s.power.tie ? 'Bus tie closed' : 'Bus tie open';
     for (const r of s.refs) L[r.name].className = !r.enabled ? '' : r.weight > 0 ? 'g' : 'r'; for (const [n, v] of Object.entries(s.vote.sensors)) if (L[n]) L[n].className = v === 'OK' ? 'g' : 'r';
-    const rig = rigDistance(s.est.north, s.est.east), close = rig < 42, w = close ? `Danger: her middle is ${rig.toFixed(0)} m from the rig, and she is 40 m long each way. Move her away.` : words(s), off = s.dp.error.dist, hurt = s.thrusters.some((t) => ['TRIPPED', 'NO POWER', 'NOT IN DP'].includes(t.status)) || s.ca.status === 'FAILED';
+    const rig = rigDistance(s.est.north, s.est.east, s.est.headingDeg), close = rig < RIG_LIMIT - 5, w = close ? `Danger: her hull is only ${rig.toFixed(0)} m from the rig. Move her away.` : words(s), off = s.dp.error.dist, hurt = s.thrusters.some((t) => ['TRIPPED', 'NO POWER', 'NOT IN DP'].includes(t.status)) || s.ca.status === 'FAILED';
     says.firstChild.className = s.mode === 'STANDBY' && !close ? '' : close || s.est.mode === 'POSITION LOST' || (s.mode === 'AUTO' && off > s.radii.alarm) ? 'r' : hurt || s.est.mode === 'DEAD RECKONING' || (s.mode === 'AUTO' && off > s.radii.warn) ? 'a' : 'g';
     if (k % 12 === 1) says.lastChild.textContent = w;
   } };

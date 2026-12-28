@@ -27,7 +27,7 @@ import { wrap180 } from '../utils/units.js';
 const REJECTED = ['FROZEN', 'JUMP', 'MEDIAN', 'DISAGREES', 'OUT OF RANGE', 'OLD DATA'];
 const WHY = { MEDIAN: 'too far from the middle of the others', DISAGREES: 'the others do not agree with it', JUMP: 'its position jumped', FROZEN: 'its reading is stuck', 'OLD DATA': 'its data is old' };
 
-export function createAlarms({ dp, nav, model, power, consequence, getRadii, log, getSimTime, rov }) {
+export function createAlarms({ dp, nav, model, power, consequence, getRadii, log, getSimTime, rov, computers, notes }) {
   const A = CONFIG.alarms, F = CONFIG.failures, P = CONFIG.power;
   const list = [];                         // alarms shown: { id, level, text, time, active, acked }
   const pending = {};                      // id -> seconds the condition has been on
@@ -44,7 +44,7 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     const starting = est.mode === 'STARTING' || getSimTime() < 5;
 
     // Planned manoeuvre in progress? (target still walking or turning towards the setpoint)
-    const moving = s.mode !== 'OFF' && (Math.abs(wrap180(s.setpoint.headingDeg - s.target.headingDeg)) > 0.5
+    const moving = s.mode !== 'OFF' && (!!s.steady.speed || !!s.steady.rot || Math.abs(wrap180(s.setpoint.headingDeg - s.target.headingDeg)) > 0.5
       || Math.hypot(s.setpoint.north - s.target.north, s.setpoint.east - s.target.east) > 0.5);
     manoeuvreTimer = moving ? A.manoeuvreSettleSeconds : Math.max(0, manoeuvreTimer - dt);
     const relax = manoeuvreTimer > 0 ? A.manoeuvreFactor : 1;
@@ -59,7 +59,7 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
     // Heading deviation (whenever the DP holds heading)
     if (s.mode !== 'OFF') {
       const e = Math.abs(s.error.headingDeg);
-      const hA = A.headingAlarmDeg * relax, hW = A.headingWarnDeg * relax;
+      const L = getRadii(), hA = L.hdgAlarm * relax, hW = L.hdgWarn * relax;
       if (e > hA || (isOn('hdgAlarm') && e > hA * A.clearFraction)) add('hdgAlarm', 'alarm', `Off heading ${e.toFixed(1)}°, alarm limit ${hA}°`);
       else if (e > hW || (isOn('hdgWarn') && e > hW * A.clearFraction)) add('hdgWarn', 'warning', `Off heading ${e.toFixed(1)}°, warning limit ${hW}°`);
     }
@@ -114,6 +114,13 @@ export function createAlarms({ dp, nav, model, power, consequence, getRadii, log
       }
     }
 
+    if (computers) {
+      const lost = ['A', 'B'].filter((n) => computers[n] !== 'OK');
+      if (lost.length === 2) add('dpcBoth', 'alarm', 'BOTH DP COMPUTERS FAILED: nobody is holding the ship', 0);
+      else if (lost.length) add('dpcOne', 'alarm', `DP computer ${lost[0]} failed: ${lost[0] === 'A' ? 'B' : 'A'} is in command, no spare`, 0);
+    }
+    if (notes?.steadyStop) add('steadyStop', 'warning', notes.steadyStop, 0);
+    if (notes?.refused) add('refused', 'warning', notes.refused, 0);
     if (rov?.state.stopped) add('rovStop', 'warning', `Follow stopped: ${rov.state.stopped}`, 0);
 
     // Consequence analysis

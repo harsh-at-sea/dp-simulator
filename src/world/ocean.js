@@ -208,6 +208,9 @@ export function createOcean(scene, renderer, skyShared) {
     geo.instanceCount = count; tiles.needsUpdate = true;
   }
 
+  // for the small bridge cameras: the right pieces of sea for that camera, no mirror picture
+  const lookFrom = (camera) => { selectTiles(camera); uniforms.uMirrorOn.value = 0; };
+
   // ---------- Mirror pass: the same objects seen by a camera under the sea looking up ----------
   function renderMirror(camera, hide) {
     uniforms.uMirrorOn.value = 0;
@@ -243,6 +246,6 @@ export function createOcean(scene, renderer, skyShared) {
     uniforms.uTime.value = t;
     selectTiles(camera);
   }
-  return { fft, mesh, material, uniforms, setSea: fft.setSea, update, interaction, renderMirror, resize, setShip,
+  return { fft, mesh, material, uniforms, setSea: fft.setSea, update, interaction, lookFrom, renderMirror, resize, setShip,
     setMirror(on, scale) { mirrorOn = on; mirrorScale = scale; }, setConditions(hs, wind, haze) { uniforms.uHs.value = hs; uniforms.uWind.value = wind; uniforms.uHaze.value = haze; } };
 }

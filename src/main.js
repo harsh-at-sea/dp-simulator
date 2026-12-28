@@ -34,6 +34,8 @@ import { createCameraRig } from './scene/cameras.js';
 import { createBridgeFeed } from './view/bridgeFeed.js';
 import { createScreen } from './view/screen.js';
 import { createDeck } from './panel/deck.js';
+import { createCctv } from './view/cctv.js';
+import { createAmbience } from './view/ambience.js';
 import { mergeStatic } from './utils/mergeStatic.js';
 import { knotsToMs } from './utils/units.js';
 
@@ -78,9 +80,10 @@ let newSize = false; new ResizeObserver(() => { newSize = true; }).observe(holde
 
 // ---------- Simulator link ----------
 const link = createLink({ owner: true }), buffer = [];
-link.onState((s) => { buffer.push(s); if (buffer.length > 12) buffer.shift(); });
+link.onState((s) => { if (buffer.length && s.t < buffer.at(-1).t) buffer.length = 0; buffer.push(s); if (buffer.length > 12) buffer.shift(); });
 const choose = (n) => { chosen = true; setQuality(n); try { localStorage.setItem('dpsim2.quality', n); } catch { /* fine */ } };
 const ui = createScreen({ link, cams, sky, setQuality: choose, quality: () => quality, canvas: renderer.domElement, guides: explain, ship });
+const cctv = createCctv({ ship, renderer, scene, sea }), ambience = createAmbience(); ui.sound(ambience);
 const deck = createDeck({ link, panel: document.getElementById('panel'), strip: document.getElementById('strip') });
 
 // Snapshots arrive in steps; draw a moment behind and slide between two of them
@@ -127,6 +130,7 @@ function frame(now) {
   const night = sky.night(), dark = Math.max(night, sky.state.time === 'Dusk' ? 0.55 : 0, 0.35 * sky.dark());
   sun.target.position.set((ship.position.x + platform.position.x) / 2, 8, (ship.position.z + platform.position.z) / 2); sun.position.copy(sun.target.position).addScaledVector(sky.shared.uSunDir.value, 450);
   const emitters = thrusters.getEmitters(), cd = (w.currentToDeg * Math.PI) / 180, cv = knotsToMs(E.currentKn), cur = { x: Math.sin(cd) * cv, z: -Math.cos(cd) * cv };
+  if (INSIDE.has(cams.getView()) && !under) cctv.update(dt);
   sea.update(clock, cam); sea.setShip(ship, (pose.headingDeg * Math.PI) / 180); sea.setConditions(hs, windMs, CONFIG.seaLook.hazeMetres / sky.state.haze); sea.uniforms.uFlash.value.setScalar(flash * 2);
   sea.interaction.update(dt, emitters, ship, cur, elevation, hs, clock);
   wash.update(dt, emitters); spray.update(dt, ship, elevation, hs, wx, wz, cam, renderer.domElement.height, clock);
@@ -142,6 +146,7 @@ function frame(now) {
   // screens inside the wheelhouse: only while the camera is there
   screenTimer += dt; if (screenTimer > 0.25) { const d = feed(s); if (INSIDE.has(cams.getView())) ship.userData.screens.update(screenTimer, d); screenTimer = 0; }
 
+  ambience.update(s, { inside: INSIDE.has(cams.getView()), under, quiet: document.body.classList.contains('starting') });
   explain.update(s, emitters, elevation, gain, INSIDE.has(cams.getView()) || document.body.classList.contains('starting'));
   under = cam.position.y < elevation(cam.position.x, cam.position.z) - 0.05;
   scene.getObjectByName('sky').visible = !under; seabed.visible = under;

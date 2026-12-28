@@ -36,7 +36,8 @@ export const beaufort = (kn) => { const top = [0.9, 3.9, 6.9, 10.9, 16.9, 21.9, 
 
 // Force the thrusters must give for a wind of kn knots from angle g (radians off the bow)
 export function needFor(kn, g, currentKn) {
-  const v = knotsToMs(currentKn), F = add(windForce(knotsToMs(kn), g), waveDrift(waveForWind(kn), g, CP.waveGroupFactor), waterForce(v * Math.cos(g), v * Math.sin(g)));
+  const astern = Math.max(0, -Math.cos(g) * 3.4 - 2.4), group = CP.waveGroupFactor + (CP.asternWaveFactor - CP.waveGroupFactor) * astern;      // only within 45 degrees of the stern
+  const v = knotsToMs(currentKn), F = add(windForce(knotsToMs(kn), g), waveDrift(waveForWind(kn), g, group), waterForce(v * Math.cos(g), v * Math.sin(g)));
   const m = 1 + CP.gustMarginPercent / 100; return { X: -F.X * m, Y: -F.Y * m, N: -F.N * m };
 }
 // The same thrusters, weaker by what the sea takes: same formulas as sim/thrusterModel.js

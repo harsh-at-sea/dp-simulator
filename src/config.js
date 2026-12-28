@@ -306,7 +306,21 @@ export const CONFIG = {
   },
 
   // ---------- Status light (src/dp/status.js) ----------
-  status: { blueWindShare: 0.8 },   // BLUE when the wind is above this share of the limit after the worst failure (GUESS)
+  // One table of limits for each kind of work. The operator can change them on the Status page. All GUESSES:
+  // on a real ship the limits come from the vessel's own ASOG.
+  //   warn / alarm: m off position. hdgWarn / hdgAlarm: deg. refs: references that must be in use.
+  //   windShare: BLUE when the wind is above this share of the limit after the worst failure.
+  //   tieOpen: true = a closed bus tie makes the light YELLOW (one fault could black out the whole ship)
+  status: {
+    start: 'Normal work',
+    activities: {
+      'Normal work':     { warn: 3, alarm: 5,  hdgWarn: 3, hdgAlarm: 5,  refs: 3, windShare: 0.8, tieOpen: false },
+      'Close to the rig': { warn: 2, alarm: 3,  hdgWarn: 2, hdgAlarm: 3,  refs: 3, windShare: 0.7, tieOpen: true },
+      'Standing by':     { warn: 6, alarm: 10, hdgWarn: 6, hdgAlarm: 10, refs: 2, windShare: 0.9, tieOpen: false },
+    },
+    steps: { warn: 0.5, alarm: 0.5, hdgWarn: 0.5, hdgAlarm: 0.5, refs: 1 },      // one press of + or -
+    range: { warn: [1, 20], alarm: [1.5, 30], hdgWarn: [1, 20], hdgAlarm: [1.5, 30], refs: [1, 5] },
+  },
 
   // ---------- Follow target: a small underwater robot, ROV (src/sim/rov.js), all GUESSES ----------
   follow: {
@@ -315,16 +329,17 @@ export const CONFIG = {
     route: [[-5, 26], [-60, 26], [-60, -26], [-5, -26]],   // m north, east of the ship when it is launched: it swims round this rectangle
     watchRadius: 6,            // m, the ship only moves when the ROV leaves this circle
     fixNoise: 0.6,             // m, noise of the HPR on the ROV beacon
-    rigLimit: 45,              // m from the rig's deck edge: follow stops
+    rigLimit: 25,              // m, hull to the rig's deck edge: the DP refuses any order that brings her nearer (GUESS)
   },
   // Choices on the panel for planned moves
-  moveChoices: { steps: [1, 5, 10, 25], speeds: [0.15, 0.3, 0.5], turns: [0.15, 0.3, 0.5] },   // m; m/s (0.3, 0.6, 1.0 kn); deg/s (9, 18, 30 deg/min)
+  moveChoices: { steps: [1, 5, 10, 25], speeds: [0.15, 0.3, 0.5], turns: [0.15, 0.3, 0.5], steadySpeeds: [0.257, 0.514, 1.03], steadyTurns: [0.167, 0.333, 0.5] },   // steady: 0.5, 1, 2 kn; 10, 20, 30 deg/min. steps in m; m/s (0.3, 0.6, 1.0 kn); deg/s (9, 18, 30 deg/min)
 
   // ---------- DP capability plot (src/dp/capability.js) ----------
   capability: {
     maxWindKn: 100,            // kn, the search stops here
     gustMarginPercent: 10,     // %, share of the force kept for gusts (GUESS)
     waveGroupFactor: 1.5,      // x, groups of big waves push harder than the average wave (set by testing the plot against the simulated ship)
+    asternWaveFactor: 4.5,     // x, the same for waves from the stern quarter: she surges more with following seas (set by the same test)
     headingSwingDeg: 5,        // deg, wind and bow never stay exactly in line: the worst angle within this swing counts (GUESS)
     tunnelWaveLoss: 0.08,      // share of tunnel thrust lost in big waves (measured in this simulator) ...
     tunnelWaveLossHs: 6,       // m, ... reached at this wave height, growing evenly from 2 m
@@ -691,6 +706,7 @@ maxCover: 0.20,         // at most this share of the sea is white (storm)
 
   // ---------- Cameras ----------
   // Ship-relative offsets: forward (+ towards bow), starboard (+ to the right), up (+ above sea level).
+  cctv: { width: 384, height: 224, picturesPerSecond: 5 },   // the two camera pictures on the bridge (src/view/cctv.js)
   cameras: {
     fov: 55,                  // deg, vertical field of view
     near: 0.4,                // m, nearest visible distance
@@ -698,8 +714,9 @@ maxCover: 0.20,         // at most this share of the sea is white (storm)
     orbit: { forward: -78, starboard: 82, up: 24, minDistance: 14, maxDistance: 1200 },
     bridge: { forward: 27.4, starboard: 0, up: 15.0, lookAhead: 300 }, // eye behind the forward bridge console
     bridgeAft: { forward: 9.8, starboard: 0, up: 15.3, lookAtForward: -12, lookAtUp: 0 }, // DPO at the aft DP console, looking down over the cargo deck
-    dpConsole: { forward: 9.95, starboard: 0, up: 14.7, lookForward: 8.7, lookStarboard: 0, lookUp: 14.3 }, // behind the DP chair, looking at the live DP screens
+    dpConsole: { forward: 10.25, starboard: 0, up: 14.72, lookForward: 8.7, lookStarboard: 0, lookUp: 14.62 }, // behind the DP chair, looking at the live DP screens
     topDown: { height: 280 },
+    wing: { forward: 21.5, starboard: 9.3, up: 15.4, lookForward: -34, lookStarboard: 9.0, lookUp: 0 },   // outside on the bridge wing: along the ship's side to the stern (port = mirrored)
     sternQuarter: { forward: -75, starboard: 45, up: 22 },
     platform: { up: 39, outsideDeck: 1, lookAtUp: 3 },  // camera at the South edge of the top deck, looking at the ship
     underwater: { forward: -55, starboard: 28, up: -12, lookAtUp: -5 },
